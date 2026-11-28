@@ -1,2 +1,2 @@
 """ReDrawable version: the one place it is set. installer/build.ps1 reads it for the setup exe."""
-__version__ = "0.13.1"
+__version__ = "0.14.0"
