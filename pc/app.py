@@ -68,6 +68,8 @@ if sys.platform.startswith("linux"):
     except Exception:
         pass
 import webview  # noqa: E402
+# pywebview 5.x names the open dialog webview.OPEN_DIALOG, 6.x webview.FileDialog.OPEN (the old name warns)
+OPEN_FILE = webview.FileDialog.OPEN if hasattr(webview, "FileDialog") else webview.OPEN_DIALOG
 
 import penmask  # noqa: E402
 from core import Engine, use_profile_config  # noqa: E402
@@ -300,7 +302,7 @@ class Api:
     def pick_trace_image(self):
         """File dialog for the tracing image; the chosen path, or None."""
         kinds = ("Images (*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp)", "All files (*.*)")
-        got = self._window.create_file_dialog(webview.OPEN_DIALOG, file_types=kinds)
+        got = self._window.create_file_dialog(OPEN_FILE, file_types=kinds)
         if not got:
             return None
         path = got[0] if isinstance(got, (list, tuple)) else got
@@ -310,7 +312,7 @@ class Api:
     def pick_sticker(self):
         """File dialog for a sticker; the file as a data URL for the page to draw, or None."""
         kinds = ("Images (*.png;*.jpg;*.jpeg;*.svg)", "All files (*.*)")
-        got = self._window.create_file_dialog(webview.OPEN_DIALOG, file_types=kinds)
+        got = self._window.create_file_dialog(OPEN_FILE, file_types=kinds)
         if not got:
             return None
         path = got[0] if isinstance(got, (list, tuple)) else got
