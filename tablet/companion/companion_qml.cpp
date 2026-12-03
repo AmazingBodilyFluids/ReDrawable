@@ -464,9 +464,9 @@ Window {
     }
 
     // the top row (Ted): F1-F12, Print Screen, Insert, Delete, then the rotate button
-    readonly property var kbTop: ["f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "f11", "f12",
+    readonly property var kbTop: ["esc", "f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "f11", "f12",
                                   "printscreen", "insert", "delete", "rotate"]
-    readonly property var kbTopLabel: ({printscreen: "PrtSc", insert: "Ins", "delete": "Del", rotate: ""})
+    readonly property var kbTopLabel: ({esc: "Esc", printscreen: "PrtSc", insert: "Ins", "delete": "Del", rotate: ""})
     function kbRow() { return kbTop }
     readonly property var kbRows: [
         [["`", "`", 1, "~"], ["1", "1", 1, "!"], ["2", "2", 1, "@"], ["3", "3", 1, "#"], ["4", "4", 1, "$"], ["5", "5", 1, "%"],
@@ -1622,7 +1622,7 @@ Window {
                     x: win.kbM + index * cw + 5; y: win.kb.rowY + 5; width: cw - 10; height: win.kbRowH - 10; radius: 14
                     color: on ? "black" : "white"; border.color: "black"; border.width: 3; antialiasing: false
                     Text { visible: !parent.rot; anchors.centerIn: parent; width: parent.width - 12; horizontalAlignment: Text.AlignHCenter
-                           elide: Text.ElideRight; text: win.kbTopLabel[modelData] !== undefined ? win.kbTopLabel[modelData] : modelData.toUpperCase(); font.pixelSize: parent.cw < 120 ? 28 : 34; color: parent.on ? "white" : "black" }
+                           elide: Text.ElideRight; text: win.kbTopLabel[modelData] !== undefined ? win.kbTopLabel[modelData] : modelData.toUpperCase(); font.pixelSize: parent.cw < 100 ? 25 : parent.cw < 120 ? 28 : 34; color: parent.on ? "white" : "black" }
                     Canvas {  // rotate
                         visible: parent.rot; anchors.fill: parent
                         onPaint: win.drawRotateIcon(getContext("2d"), width / 2, height / 2, 64)
