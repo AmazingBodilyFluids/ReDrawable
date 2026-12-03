@@ -488,7 +488,7 @@ Window {
     property var kb: kbLayout(fw, fh, imode)
     function kbLayout(W, H, im) {
         var M = kbM, top = kbRowY + kbRowH + M, keys = [], pad
-        if (im !== "hybrid") return {keys: [], pad: null}
+        if (im !== "hybrid") return {keys: [], pad: null, rowY: kbRowY}
         var kw = W - 2 * M, u = kw / 15, land = W > H
         var rh = land ? u : Math.round(u * 1.1)
         var ky = land ? top : H - tabS - 8 - 5 * rh   // upright: the mode tab keeps the bottom-right corner
@@ -503,9 +503,13 @@ Window {
                 x += w
             }
         }
+        var rowY = kbRowY
         if (land) { var py = ky + 5 * rh + M, pw = Math.min(W * 0.5, 1100); pad = {x: (W - pw) / 2, y: py, w: pw, h: H - M - py} }
-        else pad = {x: M + 120, y: top, w: W - 2 * M - 240, h: ky - M - top}
-        return {keys: keys, pad: pad}
+        else {  // upright (Ted): the top row sits on the keys, the pad takes everything above
+            rowY = ky - kbRowH
+            pad = {x: M, y: M, w: W - 2 * M, h: rowY - 2 * M}
+        }
+        return {keys: keys, pad: pad, rowY: rowY}
     }
     function kbKeyAt(p) {
         var k = kb.keys
@@ -514,7 +518,7 @@ Window {
         return -1
     }
     function kbRowAt(p) {  // index into kbRow() of the top-row key under p, or -1
-        if (p.y < kbRowY || p.y >= kbRowY + kbRowH) return -1
+        if (p.y < kb.rowY || p.y >= kb.rowY + kbRowH) return -1
         var row = kbRow(), cw = (fw - 2 * kbM) / Math.max(1, row.length)
         var i = Math.floor((p.x - kbM) / cw)
         return i >= 0 && i < row.length ? i : -1
@@ -581,7 +585,7 @@ Window {
         delete t[id]; kbTouch = t
         if (!g) return
         if (g.palm) { if (padPalms > 0 && inPad(p)) { padPalms--; sendPad() } return }
-        if (g.top !== undefined) { if (p.y > kbRowY - 30 && p.y < kbRowY + kbRowH + 30) act("keytap " + g.top); return }
+        if (g.top !== undefined) { if (p.y > kb.rowY - 30 && p.y < kb.rowY + kbRowH + 30) act("keytap " + g.top); return }
         if (g.pad) { var pp = padPts; delete pp[id]; padPts = pp; sendPad(); return }
         if (g.k === undefined || g.k < 0 || g.k >= kb.keys.length) return   // the mode tab, or nothing under it
         var key = kb.keys[g.k], n = key.n
@@ -1613,10 +1617,10 @@ Window {
                     property real cw: (win.fw - 2 * win.kbM) / Math.max(1, win.kbRow().length)
                     property bool rot: modelData === "rotate"
                     property bool on: false
-                    x: win.kbM + index * cw + 5; y: win.kbRowY + 5; width: cw - 10; height: win.kbRowH - 10; radius: 14
+                    x: win.kbM + index * cw + 5; y: win.kb.rowY + 5; width: cw - 10; height: win.kbRowH - 10; radius: 14
                     color: on ? "black" : "white"; border.color: "black"; border.width: 3; antialiasing: false
                     Text { visible: !parent.rot; anchors.centerIn: parent; width: parent.width - 12; horizontalAlignment: Text.AlignHCenter
-                           elide: Text.ElideRight; text: win.kbTopLabel[modelData] !== undefined ? win.kbTopLabel[modelData] : modelData.toUpperCase(); font.pixelSize: 34; color: parent.on ? "white" : "black" }
+                           elide: Text.ElideRight; text: win.kbTopLabel[modelData] !== undefined ? win.kbTopLabel[modelData] : modelData.toUpperCase(); font.pixelSize: parent.cw < 120 ? 28 : 34; color: parent.on ? "white" : "black" }
                     Canvas {  // rotate
                         visible: parent.rot; anchors.fill: parent
                         onPaint: win.drawRotateIcon(getContext("2d"), width / 2, height / 2, 64)
