@@ -23,6 +23,7 @@ class TouchPad:
         self.speed = 1.0
         self.reset()
         self.last_tap = -1.0
+        self.flip = False     # True: swipe up scrolls down (Windows' way); False: swipe up scrolls up
 
     def reset(self):
         self.prev = {}        # id -> (x, y) last update
@@ -60,7 +61,7 @@ class TouchPad:
                 notches = int(self.scroll / SCROLL_PX)
                 if notches:
                     self.scroll -= notches * SCROLL_PX
-                    self.out.wheel(notches)  # fingers down = content down, as on a touchpad
+                    self.out.wheel(-notches if self.flip else notches)  # unflipped: fingers down = wheel down
         self.prev = dict(contacts)
 
     def mute(self):

@@ -155,7 +155,7 @@
     <section class="view" id="view-panel">
       <div class="home-split">
         <div class="stack home-set">
-          <div class="seg subnav" id="peTabs"><button data-v="panels" class="on">Shortcuts</button><button data-v="gestures">Gestures</button><button data-v="mask">Mask</button><button data-v="trace">Tracing</button></div>
+          <div class="seg subnav" id="peTabs"><button data-v="panels" class="on">Shortcuts</button><button data-v="gestures">Gestures</button><button data-v="mask">Mask</button><button data-v="trace">Tracing</button><button data-v="hybrid">Hybrid</button></div>
           <div class="pane pe-prof">
             <div class="pane-title" data-tip="Buttons and finger mode are saved per profile. The arrows on the tablet switch profiles.">Profile</div>
             <div class="prof-row prof-left">
@@ -228,6 +228,11 @@
           <div class="pane pe-gestures" hidden>
             <div class="pane-title" data-tip="Quick taps on the drawing area. Empty keys switch one off.">Tap gestures</div>
             <div class="taps mt" id="tapList"></div>
+          </div>
+          <div class="pane pe-hybrid" hidden>
+            <div class="pane-title" data-tip="The mode tab on the tablet, bottom right: keyboard and touchpad for fingers, the pen works everywhere.">Hybrid</div>
+            <div class="opt"><div class="tx" data-tip="Two fingers on the touchpad. Also used by Touchpad finger mode."><div class="t1">Scrolling</div></div>
+              <div class="seg" data-key="pad_scroll"><button data-v="up">Swipe up scrolls up</button><button data-v="down">Swipe up scrolls down</button></div></div>
           </div>
           <div class="pane pe-mask" hidden>
             <div class="pane-title" data-tip="A stencil for the pen: black blocks it, white lets it through. None turns it off.">Pen mask</div>

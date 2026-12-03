@@ -1506,14 +1506,16 @@ Window {
             visible: slot >= 0 && win.tabShown(kind, side)
             x: win.tabX(side, Math.max(0, slot)); y: 0
             width: win.tabS; height: win.tabS
-            Rectangle {
+            Rectangle {  // shortcuts (Ted): no box, the icon alone, like the mode tab
+                visible: ctab.kind !== "keys"
                 x: 6; y: 6; width: parent.width - 12; height: parent.height - 12; radius: 26
                 color: ctab.on ? "black" : "white"; border.width: 3; border.color: "black"
             }
-            Repeater {  // shortcuts: four keys
+            Repeater {  // shortcuts: four keys, thin outlines; filled while the panel is open
                 model: ctab.kind === "keys" ? 4 : 0
-                Rectangle { x: ctab.width / 2 - 17 + (index % 2) * 20; y: ctab.height / 2 - 17 + Math.floor(index / 2) * 20
-                            width: 14; height: 14; radius: 3; color: ctab.fg; antialiasing: false }
+                Rectangle { x: ctab.width / 2 - 19 + (index % 2) * 22; y: ctab.height / 2 - 19 + Math.floor(index / 2) * 22
+                            width: 16; height: 16; radius: 3; color: ctab.on ? "black" : "white"
+                            border.width: 2.4; border.color: "black" }
             }
             Rectangle {  // mask: a half-shaded square
                 visible: ctab.kind === "mask"

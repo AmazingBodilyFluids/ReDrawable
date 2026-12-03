@@ -65,6 +65,7 @@ DEFAULTS = {
     "touchpad_speed": 1.0,
     "input_mode": "tablet",        # the tablet's mode tab: tablet (pen tablet) | hybrid (keyboard + touchpad, pen everywhere)
     "kb_turn": False,              # the hybrid screen turned a quarter against the tablet screen (upright)
+    "pad_scroll": "up" if sys.platform.startswith("linux") else "down",  # hybrid / touchpad: swipe up scrolls up | down
     "kb_highlight": False,         # hybrid keys turn black while pressed (the toggle by the mode tab)
     "pressure_smooth": 0.0,  # 0 = off; up to 1 = strongest (rt.PressureSmoother)  # touchpad finger mode: cursor pixels per screen pixel of finger travel
     "panel_buttons": None,  # filled from DEFAULT_BUTTONS below; always the active profile's buttons
@@ -1059,6 +1060,8 @@ class Engine:
                     self.touchpad.mute()
             if key == "touchpad_speed":
                 val = max(0.2, min(3.0, float(val)))
+            if key == "pad_scroll" and val not in ("up", "down"):
+                val = "down"
             if key == "panel" and val not in PANEL_SIDES:
                 val = "left"
             if key in ("mask_side", "trace_side") and val not in ("left", "right"):
@@ -2526,6 +2529,7 @@ class Engine:
                 self.set_status("error", f"Touchpad mode isn't available: {ex}")
                 return
         self.touchpad.speed = float(self.cfg.get("touchpad_speed", 1.0))
+        self.touchpad.flip = self.cfg.get("pad_scroll") == "down"
         if not live:
             self.touchpad.mute()
             return

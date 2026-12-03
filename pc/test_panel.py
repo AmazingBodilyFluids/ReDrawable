@@ -1093,6 +1093,13 @@ class TouchPadMode(unittest.TestCase):
         self.assertEqual(out.ev, [("wheel", 2)])
         self.assertNotIn(("move", 0, 90), out.ev)
 
+    def test_scroll_direction_flips(self):  # Panel & gestures > Hybrid > Scrolling: swipe up scrolls down
+        p, out = self.pad()
+        p.flip = True
+        p.update({"a": (10, 10), "b": (60, 10)})
+        p.update({"a": (10, 100), "b": (60, 100)})
+        self.assertEqual(out.ev, [("wheel", -2)])
+
     def test_tap_then_drag_holds_the_button(self):
         p, out = self.pad()
         p.update({"a": (10, 10)})

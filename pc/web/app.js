@@ -311,7 +311,7 @@ for (const seg of $$(".seg[data-key]")) {
 // (the same element, moved over), so the mask and the image can be dragged into place there.
 let peTab = "panels";
 function placePreview() {
-  const here = view === "panel" && (peTab === "mask" || peTab === "trace"), prev = $("#homePrev");
+  const here = view === "panel" && ["mask", "trace", "hybrid"].includes(peTab), prev = $("#homePrev");
   const to = $(here ? "#view-panel .home-split" : "#view-home .home-split");
   if (prev.parentNode !== to) to.appendChild(prev);
   $(".pe-preview").hidden = here;
@@ -324,6 +324,7 @@ function setPeTab(v) {
   for (const p of $$(".pe-prof")) p.hidden = v !== "panels" && v !== "gestures";
   for (const p of $$(".pe-mask")) p.hidden = v !== "mask";
   for (const p of $$(".pe-trace")) p.hidden = v !== "trace";
+  for (const p of $$(".pe-hybrid")) p.hidden = v !== "hybrid";
   placePreview();
   requestAnimationFrame(() => { Scr.draw(); Panel.sig = ""; if (S) Panel.render(); });
 }
@@ -611,7 +612,7 @@ function drawStatic() {
 }
 
 function drawLive() {
-  if (view === "panel") { Duck.draw(); return; }
+  if (view === "panel" && peTab !== "hybrid") { Duck.draw(); return; }
   for (const id of ["mapPreview", "scrPreview"]) {
     const cv = document.getElementById(id);
     if (!cv.offsetParent || !statics[id]) continue;
@@ -2313,10 +2314,11 @@ const Scr = {
     const T = L.T, sd = L.sides[side];
     sd.kinds.forEach((kind, i) => {
       const x = this.tabX(L, side, i), on = sd.open === kind, fg = on ? "#fff" : "#000", cx = x + T / 2, cy = T / 2;
-      this.box(ctx, x + 6, 6, T - 12, T - 12, 26, on ? "#000" : "#fff");
+      if (kind !== "keys") this.box(ctx, x + 6, 6, T - 12, T - 12, 26, on ? "#000" : "#fff");
       ctx.fillStyle = fg; ctx.strokeStyle = fg; ctx.lineWidth = 3;
-      if (kind === "keys") {
-        for (let k = 0; k < 4; k++) { roundRect(ctx, cx - 17 + (k % 2) * 20, cy - 17 + Math.floor(k / 2) * 20, 14, 14, 3); ctx.fill(); }
+      if (kind === "keys") {  // no box (Ted): four outlined keys, filled while the panel is open
+        ctx.fillStyle = on ? "#000" : "#fff"; ctx.strokeStyle = "#000"; ctx.lineWidth = 2.4;
+        for (let k = 0; k < 4; k++) { roundRect(ctx, cx - 19 + (k % 2) * 22, cy - 19 + Math.floor(k / 2) * 22, 16, 16, 3); ctx.fill(); ctx.stroke(); }
       } else if (kind === "mask") {
         ctx.strokeRect(cx - 17.5, cy - 17.5, 35, 35); ctx.fillRect(cx - 16, cy - 16, 16, 32);
       } else {
