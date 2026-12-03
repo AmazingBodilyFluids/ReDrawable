@@ -562,6 +562,63 @@ class TraceMask(Profiles):
         self.assertEqual(raw[:9], bytes([0, 0, 0, 0, 1, 0, 2, 0, 3]))
 
 
+class InputModes(unittest.TestCase):
+    """The tablet's mode tab: draw, touchpad (pad), keyboard (keys)."""
+
+    def pen(self, p, q):
+        return types.SimpleNamespace(x=p, y=q, in_range=True)
+
+    def engine(self, **cfg):
+        e = bare_engine(cfg)
+        e.mapper = types.SimpleNamespace(oriented=lambda u, v: (u, v), uv=lambda x, y: (x, y))
+        e.save = lambda: None
+        e.lock = threading.RLock()
+        return e
+
+    def test_mode_tab_switches_and_fingers_become_a_touchpad(self):
+        e = self.engine(panel_profiles=[{"name": "P", "buttons": [], "buttons_right": [], "touch": "shortcuts"}], panel_profile=0)
+        e.tablet_action("imode keys")
+        self.assertIn(("input_mode", "keys"), e.settings)
+        e.tablet_action("imode bogus")
+        self.assertEqual(e.settings, [("input_mode", "keys")])
+        self.assertEqual(e.touch_mode(), "shortcuts")
+        for m in ("pad", "keys"):
+            e.cfg["input_mode"] = m
+            self.assertEqual(e.touch_mode(), "touchpad")
+
+    def test_keys_tap_and_modifiers_hold_without_the_alt_mask(self):
+        e = self.engine(input_mode="keys")
+        e.tablet_action("key ctrl 1")
+        e.tablet_action("keytap c")
+        e.tablet_action("key ctrl 0")
+        self.assertEqual(e.sent, [(0x11, False), (0x43, False), (0x43, True), (0x11, True)])
+        e.sent.clear()
+        e.tablet_action("key win 1")   # Win on its own opens Start, as on a real keyboard (no Ctrl tap)
+        e.tablet_action("key win 0")
+        self.assertEqual(e.sent, [(0x5B, False), (0x5B, True)])
+        e.sent.clear()
+        e.tablet_action("keytap capslock")
+        e.tablet_action("keytap nosuchkey")
+        self.assertEqual(e.sent, [(0x14, False), (0x14, True)])
+
+    def test_pen_over_the_keyboard_and_the_pads_row(self):
+        e = self.engine(input_mode="keys")
+        self.assertTrue(e.over_panel(self.pen(0.5, 0.9)))                 # keyboard: the pen taps keys
+        e.cfg["input_mode"] = "pad"
+        self.assertTrue(e.over_panel(self.pen(0.5, 100 / 1620)))         # the shortcut row
+        self.assertFalse(e.over_panel(self.pen(0.5, 0.5)))               # the pad: the pen is a pen
+        e.cfg["kb_turn"] = True                                          # turned: the row runs down the right edge
+        self.assertTrue(e.over_panel(self.pen(1 - 100 / 2160, 0.5)))
+        self.assertFalse(e.over_panel(self.pen(0.5, 100 / 1620)))
+
+    def test_rotate_button_is_kept_and_releases_keys(self):
+        e = self.engine(input_mode="keys")
+        e.tablet_action("key shift 1")
+        e.tablet_action("kbturn 1")
+        self.assertTrue(e.cfg["kb_turn"])
+        self.assertEqual(e.keys.held, set())
+
+
 class PanelGeometry(unittest.TestCase):
     def engine(self, **cfg):
         e = bare_engine(cfg)
@@ -649,7 +706,8 @@ class PanelGeometry(unittest.TestCase):
         self.assertEqual(e.effective_area()[2], 1.0)
         for i in range(3):
             self.assertTrue(e.over_panel(self.pen(1 - (i + 0.5) * T / w, 0.01)), i)
-        self.assertFalse(e.over_panel(self.pen(1 - 3.5 * T / w, 0.01)))
+        self.assertTrue(e.over_panel(self.pen(1 - 3.5 * T / w, 0.01)))      # the mode tab, after them
+        self.assertFalse(e.over_panel(self.pen(1 - 4.5 * T / w, 0.01)))
         self.assertFalse(e.over_panel(self.pen(1 - T / 2 / w, 0.5)))
         e.cfg.update(trace_side="left")                                      # each kind sits on its own side
         self.assertEqual((e.side_kinds("left"), e.side_kinds("right")), (["trace"], ["keys", "mask"]))

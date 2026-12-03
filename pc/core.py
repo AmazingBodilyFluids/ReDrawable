@@ -63,6 +63,8 @@ DEFAULTS = {
     # TOUCH_MAJOR: measured fingertips 6-16 (raw 8-21), resting palm edge 19-49 (raw 25-63)
     "palm_size": 20,
     "touchpad_speed": 1.0,
+    "input_mode": "draw",
+    "kb_turn": False,              # keyboard / touchpad screens turned a quarter against the tablet screen          # the tablet's mode tab: draw | pad (touchpad) | keys (keyboard + pad)
     "pressure_smooth": 0.0,  # 0 = off; up to 1 = strongest (rt.PressureSmoother)  # touchpad finger mode: cursor pixels per screen pixel of finger travel
     "panel_buttons": None,  # filled from DEFAULT_BUTTONS below; always the active profile's buttons
     "panel_buttons_right": None,  # the same for the right-hand panel (DEFAULT_BUTTONS_RIGHT)
@@ -329,6 +331,11 @@ def clean_taps(taps):
         out[slot] = {"t": str(t.get("t") or "")[:20] if k else "", "keys": k}
     return out
 
+
+INPUT_MODES = ("draw", "pad", "keys")
+# The tablet's keyboard and touchpad screens (companion_qml.cpp, kb*): the shortcut row runs
+# across the top under the mode tab, so the pen is the tablet's above ROW_END (view pixels).
+ROW_END = 240
 
 ROTATIONS = {"Match calibration": None, "Portrait": 0, "Landscape, left side up": 3,
              "Landscape, right side up": 1, "Upside down": 2}
@@ -1041,6 +1048,12 @@ class Engine:
                 val = max(40, min(400, int(val)))
             if key == "pressure_smooth":
                 val = max(0.0, min(1.0, float(val)))
+            if key == "input_mode":
+                if val not in INPUT_MODES:
+                    val = "draw"
+                self.keys.release_all()  # keys held on the keyboard screen end with it
+                if self.touchpad:
+                    self.touchpad.mute()
             if key == "touchpad_speed":
                 val = max(0.2, min(3.0, float(val)))
             if key == "panel" and val not in PANEL_SIDES:
@@ -1091,7 +1104,7 @@ class Engine:
                    "paper", "paper_mm", "trace_file", "trace_opacity", "trace_scale", "trace_x", "trace_y",
                    "trace_adjust", "mask_on", "mask_invert", "mask_panel", "mask_strip_open",
                    "trace_panel", "trace_side", "trace_strip_open", "trace_show",
-                   "taps"):
+                   "taps", "input_mode"):
             self.sync_companion()
         if key in ("mask_contrast", "mask_invert"):
             self.push_mask()
@@ -1617,6 +1630,15 @@ class Engine:
         p, q = self.mapper.oriented(*self.mapper.uv(s.x, s.y))
         w, h = self.view_size()
         y = q * h
+        imode = self.cfg.get("input_mode")
+        if imode == "keys":  # the pen taps keys on the tablet's keyboard
+            return True
+        if imode == "pad":   # the shortcut row and the mode tab above it; the pen is a pen below
+            # turned a quarter (clockwise), the screen's top edge lies along the view's right edge
+            return (1 - p) * w < ROW_END if self.cfg.get("kb_turn") else y < ROW_END
+        # the mode tab, after the right side's panel tabs
+        if y < TAB_PX and len(self.side_kinds("right")) * TAB_PX <= (1 - p) * w < (len(self.side_kinds("right")) + 1) * TAB_PX:
+            return True
         peek = getattr(self, "peek", ())
         for side in ("left", "right"):
             x = p * w if side == "left" else (1 - p) * w  # view pixels in from this side's edge
@@ -1698,7 +1720,27 @@ class Engine:
         if name == "touch":  # many per second: not an action for the activity line
             self.on_touch(parts)
             return
-        if name in ("press", "release") and arg.isdigit():
+        if name == "imode" and arg in INPUT_MODES:  # the tablet's mode tab
+            self.set("input_mode", arg)
+        elif name == "kbturn":  # the rotate button on the keyboard / touchpad screens
+            self.keys.release_all()
+            with self.lock:
+                self.cfg["kb_turn"] = arg == "1"
+                self.save()
+            return
+        elif name == "key" and len(parts) == 3:  # the keyboard screen's Shift / Ctrl / Alt / Win: down 1, up 0
+            try:
+                (self.keys.down if parts[2] == "1" else lambda k: self.keys.up(k, mask=False))(arg)
+            except ValueError:
+                return
+            return
+        elif name == "keytap":  # any other key on the keyboard screen (held modifiers stay held)
+            try:
+                self.keys.combo(arg)
+            except ValueError:
+                pass
+            return
+        elif name in ("press", "release") and arg.isdigit():
             btns = self.buttons()
             i = int(arg)
             if i >= len(btns):
@@ -2282,6 +2324,7 @@ class Engine:
             return
         self.refresh_mapper()  # the panel's share of the tablet depends on mode and rotation
         c.send(f"rot {self.companion_rotation()}")
+        c.send(f"imode {self.cfg.get('input_mode', 'draw')} {int(bool(self.cfg.get('kb_turn')))}")
         shown = self.panel_shown()
         if self.model.panel_cols != 2:  # sent only then, so the other models' tablet screen is as before
             c.send(f"cols {self.model.panel_cols}")
@@ -2428,6 +2471,8 @@ class Engine:
         self.set("onboarded", True)
 
     def touch_mode(self):
+        if self.cfg.get("input_mode") in ("pad", "keys"):
+            return "touchpad"
         return self.cfg["panel_profiles"][self.cfg["panel_profile"]].get("touch", "shortcuts")
 
     def on_touch(self, parts):

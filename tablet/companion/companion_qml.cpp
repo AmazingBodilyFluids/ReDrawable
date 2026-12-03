@@ -269,7 +269,8 @@ Window {
     function epMode() {
         if (!penModeItem) return
         // fingers moving the image: the fast animation mode, one clean pass when they lift
-        var m = penDown ? modePen : adj ? (modeAnim >= 0 ? modeAnim : modeUI) : epRefreshing ? modeContent : modePen
+        var m = penDown && !imodeOn ? modePen : adj ? (modeAnim >= 0 ? modeAnim : modeUI) : epRefreshing ? modeContent
+              : imodeOn ? (modeMono >= 0 ? modeMono : modeUI) : modePen
         if (m >= 0 && penModeItem.mode !== m) penModeItem.mode = m
     }
     function refreshScreen() { epDebounce.restart() }
@@ -425,8 +426,240 @@ Window {
             }
         } else if (c === "light") lightPct = parseInt(a[0])
         else if (c === "unlatch") latched = ({})
+        else if (c === "imode") { if (["draw", "pad", "keys"].indexOf(a[0]) >= 0) imode = a[0]; kbTurn = a[1] === "1" }
     }
 
+    // ------------------------------------------------ input modes: the mode tab (top right) picks
+    // draw (the pen tablet), pad (the screen is a touchpad) or keys (keyboard, touchpad under it).
+    // Both non-draw screens have the left panel's buttons as a row along the top. Keys fire when
+    // the finger lifts, so resting fingers type nothing; Shift / Ctrl / Alt / Win go down at once
+    // (hold one and tap a key), and a quick tap on its own locks it for the next key. Keys never
+    // flash: the PC's screen is the feedback, and the e-paper runs in Mono mode for these screens.
+    property string imode: "draw"
+    property bool modeMenu: false
+    property int modeMono: -1
+    readonly property bool imodeOn: mode === "ink" && imode !== "draw"
+    // The rotate button (last in the top row) turns the keyboard / touchpad screens a quarter turn
+    // against the tablet's own orientation, so they can be used upright while drawing is landscape
+    // (or the other way round). imFrame is that turned frame; with no turn it is the view itself.
+    property bool kbTurn: false
+    readonly property bool kbTurned: imodeOn && kbTurn
+    readonly property real fw: kbTurned ? view.height : view.width
+    readonly property real fh: kbTurned ? view.width : view.height
+    function toFrame(p) { return kbTurned ? imFrame.mapFromItem(view, p.x, p.y) : p }
+    onKbTurnedChanged: refreshScreen()
+    readonly property real kbRowY: 100
+    readonly property real kbRowH: 120
+    readonly property real kbM: 20
+    readonly property var imodeNames: ({draw: "Draw", pad: "Touchpad", keys: "Keyboard"})
+    onImodeChanged: { kbReset(); modeMenu = false; refreshScreen() }
+    function modeTabX() {
+        return imode === "draw" ? fw - (kinds("right").length + 1) * tabS : fw - tabS
+    }
+    function modeTabShown() { return mode === "ink" }
+    function modeTabHit(p) {
+        return modeTabShown() && p.y >= 0 && p.y < tabS && p.x >= modeTabX() && p.x < modeTabX() + tabS
+    }
+    function modeMenuItems() { return ["draw", "pad", "keys"].filter(function (m) { return m !== imode }) }
+    function modeMenuHit(p) {  // the menu item under p, or ""
+        if (!modeMenu) return ""
+        var x1 = modeTabX() + tabS, x0 = x1 - 360
+        if (p.x < x0 || p.x >= x1) return ""
+        var i = Math.floor((p.y - tabS - 8) / tabS)
+        var it = modeMenuItems()
+        return p.y >= tabS + 8 && i >= 0 && i < it.length ? it[i] : ""
+    }
+    function modeTouch(p) {  // a tap at p on the tab or its menu: true if it took it
+        if (modeTabHit(p)) { modeMenu = !modeMenu; modeMenuClose.restart(); return true }
+        var m = modeMenuHit(p)
+        if (m !== "") { modeMenu = false; imode = m; act("imode " + m); return true }
+        if (modeMenu) { modeMenu = false; return true }   // a tap anywhere else just closes it
+        return false
+    }
+    Timer { id: modeMenuClose; interval: 5000; onTriggered: win.modeMenu = false }
+
+    // the row of shortcut buttons: the left panel's buttons, "none" ones left out
+    function kbRow() {
+        var out = [], max = fw > fh ? 15 : 11
+        for (var i = 0; i < Math.min(16, buttons.length) && out.length < max; i++)
+            if (buttons[i] && buttons[i].kind !== "none") out.push(i)
+        out.push(-2)   // the rotate button
+        return out
+    }
+    readonly property var kbRows: [
+        [["`", "`", 1, "~"], ["1", "1", 1, "!"], ["2", "2", 1, "@"], ["3", "3", 1, "#"], ["4", "4", 1, "$"], ["5", "5", 1, "%"],
+         ["6", "6", 1, "^"], ["7", "7", 1, "&"], ["8", "8", 1, "*"], ["9", "9", 1, "("], ["0", "0", 1, ")"], ["-", "-", 1, "_"],
+         ["=", "=", 1, "+"], ["Bksp", "backspace", 2]],
+        [["Tab", "tab", 1.5], ["Q", "q"], ["W", "w"], ["E", "e"], ["R", "r"], ["T", "t"], ["Y", "y"], ["U", "u"], ["I", "i"],
+         ["O", "o"], ["P", "p"], ["[", "[", 1, "{"], ["]", "]", 1, "}"], ["\\", "\\", 1.5, "|"]],
+        [["Caps", "capslock", 1.75], ["A", "a"], ["S", "s"], ["D", "d"], ["F", "f"], ["G", "g"], ["H", "h"], ["J", "j"],
+         ["K", "k"], ["L", "l"], [";", ";", 1, ":"], ["'", "'", 1, "\""], ["Enter", "enter", 2.25]],
+        [["Shift", "shift", 2.25], ["Z", "z"], ["X", "x"], ["C", "c"], ["V", "v"], ["B", "b"], ["N", "n"], ["M", "m"],
+         [",", ",", 1, "<"], [".", ".", 1, ">"], ["/", "/", 1, "?"], ["Shift", "shift", 2.75]],
+        [["Ctrl", "ctrl", 1.5], ["Win", "win", 1.25], ["Alt", "alt", 1.25], ["", "space", 5.5], ["Alt", "alt", 1.25],
+         ["Ctrl", "ctrl", 1.25], ["←", "left"], ["↑", "up", 1, "", "top"], ["→", "right"]]
+    ]
+    readonly property var kbMods: ["shift", "ctrl", "alt", "win"]
+    readonly property var kbRepeat: ["backspace", "space", "left", "right", "up", "down"]
+    // Keys and the pad in view pixels: landscape = keys across the width, pad under them (laptop);
+    // portrait = pad in the middle, keys at the bottom. Touchpad mode: the pad is all of it.
+    property var kb: kbLayout(fw, fh, imode)
+    function kbLayout(W, H, im) {
+        var M = kbM, top = kbRowY + kbRowH + M, keys = [], pad
+        if (im === "pad") return {keys: [], pad: {x: M, y: top, w: W - 2 * M, h: H - M - top}}
+        if (im !== "keys") return {keys: [], pad: null}
+        var kw = W - 2 * M, u = kw / 15, land = W > H
+        var rh = land ? u : Math.round(u * 1.1)
+        var ky = land ? top : H - M - 5 * rh
+        for (var r = 0; r < kbRows.length; r++) {
+            var x = M
+            for (var c = 0; c < kbRows[r].length; c++) {
+                var d = kbRows[r][c], w = (d[2] || 1) * u
+                if (d[1] === "up") {  // the arrow column: up over down, half height each
+                    keys.push({x: x, y: ky + r * rh, w: w, h: rh / 2, t: "↑", n: "up", up: ""})
+                    keys.push({x: x, y: ky + r * rh + rh / 2, w: w, h: rh / 2, t: "↓", n: "down", up: ""})
+                } else keys.push({x: x, y: ky + r * rh, w: w, h: rh, t: d[0], n: d[1], up: d[3] || ""})
+                x += w
+            }
+        }
+        if (land) { var py = ky + 5 * rh + M, pw = Math.min(W * 0.5, 1100); pad = {x: (W - pw) / 2, y: py, w: pw, h: H - M - py} }
+        else pad = {x: M + 120, y: top, w: W - 2 * M - 240, h: ky - M - top}
+        return {keys: keys, pad: pad}
+    }
+    function kbKeyAt(p) {
+        var k = kb.keys
+        for (var i = 0; i < k.length; i++)
+            if (p.x >= k[i].x && p.x < k[i].x + k[i].w && p.y >= k[i].y && p.y < k[i].y + k[i].h) return i
+        return -1
+    }
+    function kbRowAt(p) {  // index into kbRow() of the shortcut button under p, or -1
+        if (p.y < kbRowY || p.y >= kbRowY + kbRowH) return -1
+        var row = kbRow(), cw = (fw - 2 * kbM) / Math.max(1, row.length)
+        var i = Math.floor((p.x - kbM) / cw)
+        return i >= 0 && i < row.length ? i : -1
+    }
+    function inPad(p) { var d = kb.pad; return d !== null && p.x >= d.x && p.x < d.x + d.w && p.y >= d.y && p.y < d.y + d.h }
+    property var kbHeld: ({})      // modifier name -> {n: fingers on it, used: a key fired while held}
+    property var kbLocked: ({})    // modifier name -> true: tapped on its own, down until the next key
+    property bool kbCaps: false
+    property var kbTouch: ({})     // pointId (or "pen") -> {k: key, b: shortcut button, pad: bool, palm: bool}
+    property var padPts: ({})      // pad contacts, view pixels
+    property int padPalms: 0
+    property int kbRepeatKey: -1
+    function kbReset() {
+        for (var m in kbHeld) act("key " + m + " 0")
+        for (var l in kbLocked) if (!kbHeld[l]) act("key " + l + " 0")
+        kbHeld = ({}); kbLocked = ({}); kbTouch = ({}); padPts = ({}); padPalms = 0
+        kbRepeatTimer.stop(); kbRepeatKey = -1
+        sendPad()
+    }
+    function kbModOn(n) { return !!kbHeld[n] || !!kbLocked[n] }
+    function kbFire(i) {  // a key (not a modifier) goes to the PC; locked modifiers then let go
+        var n = kb.keys[i].n
+        act("keytap " + n)
+        if (n === "capslock") kbCaps = !kbCaps
+        var h = kbHeld
+        for (var m in h) h[m].used = true
+        kbHeld = h
+        var l = kbLocked, any = false
+        for (var lm in l) { if (!kbHeld[lm]) act("key " + lm + " 0"); any = true }
+        if (any) kbLocked = ({})
+    }
+    function kbPress(id, p, size, pen) {
+        var t = kbTouch
+        if (!pen && palmSize > 0 && size > palmSize) {  // palm: decided at touch-down only, so a pad drag never turns into one
+            t[id] = {palm: true}; kbTouch = t
+            if (inPad(p)) { padPalms++; sendPad() }
+            return
+        }
+        var r = kbRowAt(p)
+        if (r >= 0) {
+            var bi = kbRow()[r]
+            t[id] = {b: bi}; kbTouch = t
+            if (bi === -2) { kbReset(); kbTurn = !kbTurn; act("kbturn " + (kbTurn ? 1 : 0)) }
+            else pressBtn(bi)
+            return
+        }
+        if (!pen && inPad(p)) { t[id] = {pad: true}; kbTouch = t; var pp = padPts; pp[id] = p; padPts = pp; sendPad(); return }
+        var k = kbKeyAt(p)
+        t[id] = {k: k}; kbTouch = t
+        if (k < 0) return
+        var n = kb.keys[k].n
+        if (kbMods.indexOf(n) >= 0) {
+            var h = kbHeld
+            if (h[n]) h[n].n++
+            else { h[n] = {n: 1, used: false, locked: !!kbLocked[n]}; if (!kbLocked[n]) act("key " + n + " 1") }
+            kbHeld = h
+        } else if (kbRepeat.indexOf(n) >= 0) { kbRepeatKey = k; kbRepeatTimer.interval = 400; kbRepeatTimer.restart() }
+    }
+    function kbMove(id, p) {
+        var g = kbTouch[id]
+        if (g && g.pad) { var pp = padPts; pp[id] = p; padPts = pp; sendPad() }
+    }
+    function kbRelease(id, p) {
+        var t = kbTouch, g = t[id]
+        delete t[id]; kbTouch = t
+        if (!g) return
+        if (g.palm) { if (padPalms > 0 && inPad(p)) { padPalms--; sendPad() } return }
+        if (g.b !== undefined) { if (g.b >= 0) releaseBtn(g.b, false); return }
+        if (g.pad) { var pp = padPts; delete pp[id]; padPts = pp; sendPad(); return }
+        if (g.k < 0) return
+        var key = kb.keys[g.k], n = key.n
+        if (kbMods.indexOf(n) >= 0) {
+            var h = kbHeld, e = h[n]
+            if (!e) return
+            if (--e.n > 0) { kbHeld = h; return }
+            delete h[n]; kbHeld = h
+            var l = kbLocked
+            if (e.locked) { delete l[n]; act("key " + n + " 0") }        // tapped again: unlock
+            else if (e.used) act("key " + n + " 0")                       // held for a combination
+            else l[n] = true                                              // tapped on its own: locked for the next key
+            kbLocked = l
+            return
+        }
+        if (kbRepeatKey === g.k) {
+            var repeated = kbRepeatTimer.interval < 400
+            kbRepeatTimer.stop(); kbRepeatKey = -1
+            if (repeated) return
+        }
+        // fires on lift, on the key it went down on, unless the finger slid well off it
+        if (p.x > key.x - 30 && p.x < key.x + key.w + 30 && p.y > key.y - 30 && p.y < key.y + key.h + 30) kbFire(g.k)
+    }
+    Timer {
+        id: kbRepeatTimer; interval: 400; repeat: true
+        onTriggered: { interval = 70; if (win.kbRepeatKey >= 0) win.kbFire(win.kbRepeatKey) }
+    }
+    property string lastPad: ""
+    function sendPad() {  // the pad's contacts as fractions of the view, like sendTouch
+        var dead = Date.now() - penSeen < 700
+        var out = ["touch", dead ? "dead" : "live", padPalms]
+        // in the (turned) frame's own axes: a finger moving right as the tablet is held moves the cursor right
+        if (!dead) for (var id in padPts) out.push(id, (padPts[id].x / fw).toFixed(4), (padPts[id].y / fh).toFixed(4))
+        var line = out.join(" ")
+        if (line === lastPad) return
+        lastPad = line
+        act(line)
+    }
+    property bool tabPen: false    // the pen went down on the mode tab or its menu
+    property bool kbPenOn: false   // the pen is down on the keyboard screen
+    function imodePen(pv, touching) {  // the pen on the mode tab / the keyboard screen: true if taken
+        var p = toFrame(pv)
+        if (touching && !tabPen && !kbPenOn && (modeTabHit(p) || modeMenu)) { tabPen = true; modeTouch(p); return true }
+        if (tabPen) { if (!touching) tabPen = false; return true }
+        if (!imodeOn) return false
+        if (touching && !kbPenOn) { kbPenOn = true; kbPress("pen", p, 0, true) }
+        else if (!touching && kbPenOn) { kbPenOn = false; kbRelease("pen", p) }
+        return true
+    }
+
+    function drawModeIcon(c, m, cx, cy, col) {  // pen, touchpad, keyboard: the mockup's line icons
+        c.reset(); c.strokeStyle = col; c.lineWidth = 4; c.lineJoin = "round"; c.lineCap = "round"
+        c.save(); c.translate(cx, cy); c.scale(1.25, 1.25); c.beginPath()
+        if (m === "draw") { c.moveTo(-14, 14); c.lineTo(10, -10); c.lineTo(16, -4); c.lineTo(-8, 20); c.closePath(); c.moveTo(-18, 22); c.lineTo(-14, 14); c.lineTo(-8, 20); c.closePath() }
+        else if (m === "pad") { c.rect(-22, -16, 44, 32); c.moveTo(-22, 6); c.lineTo(22, 6); c.moveTo(0, 6); c.lineTo(0, 16) }
+        else { c.rect(-24, -14, 48, 28); for (var i = 0; i < 4; i++) { c.moveTo(-16 + i * 10, -6); c.lineTo(-12 + i * 10, -6) } c.moveTo(-12, 4); c.lineTo(12, 4) }
+        c.stroke(); c.restore()
+    }
     function clearInk() {
         stroke = null; last = null; lastStroke = null; held = null
         // only strokes: the e-paper pen-mode item also lives in `ink` and must stay
@@ -541,6 +774,7 @@ Window {
             if (gMode !== "" && gMode !== "dead") { endGesture(); sendTouch() }  // the pen came back: a hand on the screen is a palm
         }
         var p = view.mapFromItem(win.contentItem, px, py)
+        if (mode === "ink" && imodePen(p, touching)) { endStroke(); return }
         if (anyHover && mode === "ink") peekPen(p, touching, inRange)
         var u = uiAt(p), mine = u !== null && kindShow(u.k) !== "tap"   // "tap": the pen draws through
         if (stripPen || (touching && mine && u.k !== "keys")) {  // the mask and tracing image panels take the pen (so does the PC)
@@ -1255,6 +1489,11 @@ Window {
                 for (var i = 0; i < pts.length; i++) {
                     var t = pts[i], p = Qt.point(t.x, t.y)
                     console.warn("LOG:touch " + Math.round(t.x) + "," + Math.round(t.y) + " size " + Math.round(win.touchSize(t)))
+                    if (win.modeTabHit(p) || win.modeMenu) {  // the mode tab and its menu
+                        win.modeTouch(p)
+                        var tbm = win.touchBtn; tbm[t.pointId] = -1; win.touchBtn = tbm
+                        continue
+                    }
                     if (win.gestureSheet && !win.inPanel(p)) {  // a tap closes the sheet and does nothing else
                         win.gestureSheet = false
                         var tbx = win.touchBtn; tbx[t.pointId] = -1; win.touchBtn = tbx
@@ -1368,6 +1607,107 @@ Window {
             font.pixelSize: 34
             text: win.nextTarget > 0 ? "Tap the centre of crosshair " + win.nextTarget : "Calibration targets"
         }
+
+        // ------------------------------------------------ keyboard / touchpad screens (input modes)
+        Item {
+          id: imFrame
+          width: win.fw; height: win.fh
+          anchors.centerIn: parent
+          rotation: win.kbTurned ? 90 : 0
+          Item {
+            id: kbScreen
+            visible: win.imodeOn
+            anchors.fill: parent
+            Rectangle { anchors.fill: parent; color: "white" }
+            Repeater {  // the shortcut row
+                model: win.imodeOn ? win.kbRow() : []
+                Rectangle {
+                    property var b: modelData >= 0 ? win.buttons[modelData] : ({t: "", kind: "rotate"})
+                    property real cw: (win.fw - 2 * win.kbM) / Math.max(1, win.kbRow().length)
+                    property bool rot: modelData === -2
+                    property bool on: !rot && (b.kind === "hold" && !!win.latched[modelData]) || (b.kind === "pen" && win.penOut)
+                                      || (b.kind === "snap" && win.snapOn)
+                    x: win.kbM + index * cw + 5; y: win.kbRowY + 5; width: cw - 10; height: win.kbRowH - 10; radius: 14
+                    color: on ? "black" : "white"; border.color: "black"; border.width: 3; antialiasing: false
+                    Text { visible: !parent.rot; anchors.centerIn: parent; width: parent.width - 12; horizontalAlignment: Text.AlignHCenter
+                           elide: Text.ElideRight; text: parent.rot ? "" : parent.b.t; font.pixelSize: 34; color: parent.on ? "white" : "black" }
+                    Canvas {  // rotate: a three-quarter circle with an arrow head
+                        visible: parent.rot; anchors.fill: parent
+                        onPaint: {
+                            var c = getContext("2d"), cx = width / 2, cy = height / 2, r = 26
+                            c.reset(); c.strokeStyle = "black"; c.lineWidth = 5; c.lineCap = "round"; c.lineJoin = "round"
+                            c.beginPath(); c.arc(cx, cy, r, -Math.PI * 0.35, Math.PI * 1.25); c.stroke()
+                            var ax = cx + r * Math.cos(-Math.PI * 0.35), ay = cy + r * Math.sin(-Math.PI * 0.35)
+                            c.beginPath(); c.moveTo(ax - 16, ay - 4); c.lineTo(ax, ay); c.lineTo(ax + 2, ay - 16); c.stroke()
+                        }
+                    }
+                }
+            }
+            Repeater {  // the keys
+                model: win.kb.keys
+                Rectangle {
+                    property var k: modelData
+                    property bool on: win.kbModOn(k.n) || (k.n === "capslock" && win.kbCaps)
+                    x: k.x + 5; y: k.y + 5; width: k.w - 10; height: k.h - 10; radius: 14
+                    color: on ? "black" : "white"; border.color: "black"; border.width: 3; antialiasing: false
+                    Text { anchors.centerIn: parent; text: parent.k.t; color: parent.on ? "white" : "black"
+                           font.pixelSize: parent.k.t.length > 2 ? 36 : (parent.height < 100 ? 38 : 48) }
+                    Text { visible: parent.k.up !== ""; x: 14; y: 8; text: parent.k.up; font.pixelSize: 28
+                           color: parent.on ? "white" : "black" }
+                }
+            }
+            Rectangle {  // the pad: an outline only; the finger needs no mark (the PC's cursor moves)
+                visible: win.kb.pad !== null
+                x: win.kb.pad ? win.kb.pad.x + 5 : 0; y: win.kb.pad ? win.kb.pad.y + 5 : 0
+                width: win.kb.pad ? win.kb.pad.w - 10 : 0; height: win.kb.pad ? win.kb.pad.h - 10 : 0
+                radius: 22; color: "white"; border.color: "black"; border.width: 3; antialiasing: false
+            }
+            MultiPointTouchArea {
+                anchors.fill: parent
+                enabled: win.imodeOn
+                mouseEnabled: false
+                maximumTouchPoints: 10
+                onPressed: (pts) => {
+                    for (var i = 0; i < pts.length; i++) {
+                        var t = pts[i], p = Qt.point(t.x, t.y)
+                        if (win.modeTabHit(p) || win.modeMenu) { win.modeTouch(p); var x = win.kbTouch; x[t.pointId] = {}; win.kbTouch = x; continue }
+                        win.kbPress(t.pointId, p, win.touchSize(t), false)
+                    }
+                }
+                onUpdated: (pts) => { for (var i = 0; i < pts.length; i++) win.kbMove(pts[i].pointId, Qt.point(pts[i].x, pts[i].y)) }
+                onReleased: (pts) => { for (var i = 0; i < pts.length; i++) win.kbRelease(pts[i].pointId, Qt.point(pts[i].x, pts[i].y)) }
+                onCanceled: (pts) => { win.kbReset() }
+            }
+        }
+
+        // ------------------------------------------------ the mode tab (S2: one tab, drops open)
+        Item {
+            visible: win.modeTabShown()
+            x: win.modeTabX(); y: 0; width: win.tabS; height: win.tabS
+            Rectangle { x: 4; y: 4; width: parent.width - 8; height: parent.height - 8; radius: 18; color: "black"; antialiasing: false }
+            Canvas {
+                id: modeIcon
+                anchors.fill: parent
+                property string m: win.imode
+                onMChanged: requestPaint()
+                onPaint: win.drawModeIcon(getContext("2d"), m, width / 2, height / 2, "white")
+            }
+        }
+        Repeater {  // its menu: the other two modes, under the tab
+            model: win.modeMenu && win.modeTabShown() ? win.modeMenuItems() : []
+            Rectangle {
+                x: win.modeTabX() + win.tabS - 360; y: win.tabS + 8 + index * win.tabS
+                width: 352; height: win.tabS - 6; radius: 14; color: "white"; border.color: "black"; border.width: 3
+                antialiasing: false
+                Canvas {
+                    width: 70; height: parent.height
+                    property string m: modelData
+                    onPaint: win.drawModeIcon(getContext("2d"), m, width / 2 + 6, height / 2, "black")
+                }
+                Text { x: 86; anchors.verticalCenter: parent.verticalCenter; text: win.imodeNames[modelData]; font.pixelSize: 38 }
+            }
+        }
+        }  // imFrame
 
         Text {
             visible: !win.panelOn

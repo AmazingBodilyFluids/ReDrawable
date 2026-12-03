@@ -16,7 +16,7 @@ import threading
 
 VK = {"ctrl": 0x11, "shift": 0x10, "alt": 0x12, "win": 0x5B,
       "space": 0x20, "tab": 0x09, "enter": 0x0D, "esc": 0x1B, "backspace": 0x08,
-      "delete": 0x2E, "insert": 0x2D, "home": 0x24, "end": 0x23, "pageup": 0x21, "pagedown": 0x22,
+      "delete": 0x2E, "capslock": 0x14, "insert": 0x2D, "home": 0x24, "end": 0x23, "pageup": 0x21, "pagedown": 0x22,
       "left": 0x25, "up": 0x26, "right": 0x27, "down": 0x28,
       ";": 0xBA, "=": 0xBB, ",": 0xBC, "-": 0xBD, ".": 0xBE, "/": 0xBF, "`": 0xC0,
       "[": 0xDB, "\\": 0xDC, "]": 0xDD, "'": 0xDE}
@@ -28,7 +28,7 @@ EXTENDED = {"delete", "insert", "home", "end", "pageup", "pagedown", "left", "up
 MODIFIERS = ("ctrl", "shift", "alt", "win")
 KEYUP, EXTKEY = 0x2, 0x1
 LABEL = {"ctrl": "Ctrl", "shift": "Shift", "alt": "Alt", "win": "Win", "space": "Space", "tab": "Tab",
-         "enter": "Enter", "esc": "Esc", "backspace": "Bksp", "delete": "Del", "insert": "Ins",
+         "enter": "Enter", "esc": "Esc", "backspace": "Bksp", "capslock": "Caps", "delete": "Del", "insert": "Ins",
          "home": "Home", "end": "End", "pageup": "PgUp", "pagedown": "PgDn", "left": "Left",
          "up": "Up", "right": "Right", "down": "Down"}
 
@@ -104,11 +104,13 @@ class Keys:
                     self._key(n, False)
                     self.held.add(n)
 
-    def up(self, spec):
+    def up(self, spec, mask=True):
+        """mask: Alt or Win let go on its own gets a Ctrl tap first, so no menu opens (shortcut
+        buttons); the keyboard screen passes False, as a real keyboard would."""
         with self.lock:
             for n in reversed(parse(spec)):
                 if n in self.held:
-                    if n in ("alt", "win"):
+                    if mask and n in ("alt", "win"):
                         # Alt (or Win) pressed and released on its own opens the menu bar (Start
                         # menu); a Ctrl tap in between cancels that (the usual "mask key" trick).
                         self._key("ctrl", False)
