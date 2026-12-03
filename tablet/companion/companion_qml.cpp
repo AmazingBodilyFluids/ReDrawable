@@ -549,11 +549,12 @@ Window {
     property var padPts: ({})      // pad contacts, view pixels
     property int padPalms: 0
     property int kbRepeatKey: -1
+    property string kbRepeatBar: ""   // a volume key held in the bottom-left corner
     function kbReset() {
         for (var m in kbHeld) act("key " + m + " 0")
         for (var l in kbLocked) if (!kbHeld[l]) act("key " + l + " 0")
         kbHeld = ({}); kbLocked = ({}); kbTouch = ({}); padPts = ({}); padPalms = 0; kbDown = ({})
-        kbRepeatTimer.stop(); kbRepeatKey = -1
+        kbRepeatTimer.stop(); kbRepeatKey = -1; kbRepeatBar = ""
         sendPad()
     }
     function kbModOn(n) { return !!kbHeld[n] || !!kbLocked[n] }
@@ -576,7 +577,13 @@ Window {
             return
         }
         var b = kbBarAt(p)
-        if (b !== "") { t[id] = {bar: b}; kbTouch = t; return }   // fires when the finger lifts
+        if (b !== "") {
+            t[id] = {bar: b}; kbTouch = t
+            if (b === "volumeup" || b === "volumedown") {  // volume: a step now, then more while held (Ted)
+                act("keytap " + b); kbRepeatKey = -1; kbRepeatBar = b; kbRepeatTimer.interval = 400; kbRepeatTimer.restart()
+            }
+            return   // the others fire when the finger lifts
+        }
         var r = kbRowAt(p)
         if (r >= 0) {
             var rn = kbTop[r]
@@ -596,7 +603,7 @@ Window {
             if (h[n]) h[n].n++
             else { h[n] = {n: 1, used: false, locked: !!kbLocked[n]}; if (!kbLocked[n]) act("key " + n + " 1") }
             kbHeld = h
-        } else if (kbRepeat.indexOf(n) >= 0) { kbRepeatKey = k; kbRepeatTimer.interval = 400; kbRepeatTimer.restart() }
+        } else if (kbRepeat.indexOf(n) >= 0) { kbRepeatBar = ""; kbRepeatKey = k; kbRepeatTimer.interval = 400; kbRepeatTimer.restart() }
     }
     function kbMove(id, p) {
         var g = kbTouch[id]
@@ -608,6 +615,8 @@ Window {
         if (!g) return
         if (g.palm) { if (padPalms > 0 && inPad(p)) { padPalms--; sendPad() } return }
         if (g.bar !== undefined) {
+            if (kbRepeatBar === g.bar) { kbRepeatTimer.stop(); kbRepeatBar = "" }
+            if (g.bar === "volumeup" || g.bar === "volumedown") return   // already stepped while down
             if (kbBarAt(p) === g.bar) {
                 if (g.bar === "hilite") { kbHi = !kbHi; act("kbhl " + (kbHi ? 1 : 0)) }
                 else act("keytap " + g.bar)
@@ -645,7 +654,10 @@ Window {
     }
     Timer {
         id: kbRepeatTimer; interval: 400; repeat: true
-        onTriggered: { interval = 70; if (win.kbRepeatKey >= 0) win.kbFire(win.kbRepeatKey) }
+        onTriggered: {
+            if (win.kbRepeatBar !== "") { interval = 120; win.act("keytap " + win.kbRepeatBar); return }
+            interval = 70; if (win.kbRepeatKey >= 0) win.kbFire(win.kbRepeatKey)
+        }
     }
     property string lastPad: ""
     function sendPad() {  // the pad's contacts as fractions of the view, like sendTouch

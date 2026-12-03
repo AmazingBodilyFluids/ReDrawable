@@ -93,6 +93,7 @@ def bare_engine(cfg=None):
     e.pan_space = False
     e.last_action = None
     e.gestures_seen, e.gestures_n = collections.deque(maxlen=64), 0
+    e.kb_seen = {}
     e.mapper = None
     e.changed = lambda: None
     e.settings = []
@@ -609,6 +610,10 @@ class InputModes(unittest.TestCase):
         self.assertEqual([vk for vk, up in e.sent if not up], [0xAF, 0xAE, 0xAD, 0xB3])
         e.tablet_action("kbhl 1")                                          # the highlight toggle is kept
         self.assertTrue(e.cfg["kb_highlight"])
+        e.cfg["input_mode"] = "hybrid"                                     # the desktop picture lights pressed keys
+        e.kb_seen.clear(); e.touch = None; e.trail_seen = 0; e.worker = None
+        e.tablet_action("key shift 1"); e.tablet_action("keytap g")
+        self.assertEqual(sorted(e.live()["keys"]), ["g", "shift"])
 
     def test_pen_is_a_pen_all_over_the_hybrid_screen(self):
         e = self.engine(input_mode="tablet", panel="left")

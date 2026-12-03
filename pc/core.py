@@ -891,6 +891,7 @@ class Engine:
         self.pan_space = False
         self.last_action = None
         self.touch = None       # the latest finger report from the tablet, for the live view
+        self.kb_seen = {}         # hybrid key name -> [last time, held]: lights the key on the desktop picture
         self.gestures_seen = collections.deque(maxlen=64)  # [n, time, text]: what the sample image on Panel & gestures acts out
         self.gestures_n = 0
         self.trail_seen = 0     # the last pen report the page has had
@@ -975,6 +976,8 @@ class Engine:
             out["gesture"] = a["action"]
         now = time.time()
         out["gev"] = [[n, g] for n, at, g in list(self.gestures_seen) if now - at < 3]
+        if self.cfg.get("input_mode") == "hybrid":  # keys held, or tapped in the last 0.4 s
+            out["keys"] = [k for k, (at, held) in list(self.kb_seen.items()) if (held and k in self.keys.held) or now - at < 0.4]
         w = self.worker
         s = w.latest if w else None
         # the reports in between, thinned to what a picture needs: [p, q, pressure 0..1024 (0 = hover), tilt x, tilt y]
@@ -1734,12 +1737,14 @@ class Engine:
                 self.save()
             return
         elif name == "key" and len(parts) == 3:  # the keyboard screen's Shift / Ctrl / Alt / Win: down 1, up 0
+            self.kb_seen[arg] = [time.time(), parts[2] == "1"]
             try:
                 (self.keys.down if parts[2] == "1" else lambda k: self.keys.up(k, mask=False))(arg)
             except ValueError:
                 return
             return
         elif name == "keytap":  # any other key on the keyboard screen (held modifiers stay held)
+            self.kb_seen[arg] = [time.time(), False]
             try:
                 self.keys.combo(arg)
             except ValueError:

@@ -486,6 +486,90 @@ function tag(ctx, text, x, y, col, right, bottom) {
   ctx.fillStyle = col; ctx.textBaseline = "middle"; ctx.fillText(text, tx + 7, ty + h / 2 + 0.5); ctx.textBaseline = "alphabetic";
 }
 
+// Hybrid mode: the keyboard and touchpad the tablet shows, drawn from the same numbers as the tablet's
+// kbLayout (tablet/companion/companion_qml.cpp; screen 2160x1620, keep the two in step).
+const Hybrid = {
+  M: 20, ROW_H: 120, TAB: 84,
+  TOP: ["esc", "f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "f11", "f12", "printscreen", "insert", "delete", "rotate"],
+  TOP_LABEL: { esc: "Esc", printscreen: "PrtSc", insert: "Ins", delete: "Del", rotate: "⟳" },
+  BAR: ["volumeup", "volumedown", "volumemute", "playpause"],
+  BAR_LABEL: { volumeup: "V+", volumedown: "V−", volumemute: "M", playpause: "▶" },
+  ROWS: [
+    [["`", "`"], ["1", "1"], ["2", "2"], ["3", "3"], ["4", "4"], ["5", "5"], ["6", "6"], ["7", "7"], ["8", "8"], ["9", "9"],
+     ["0", "0"], ["-", "-"], ["=", "="], ["Bksp", "backspace", 2]],
+    [["Tab", "tab", 1.5], ["Q", "q"], ["W", "w"], ["E", "e"], ["R", "r"], ["T", "t"], ["Y", "y"], ["U", "u"], ["I", "i"],
+     ["O", "o"], ["P", "p"], ["[", "["], ["]", "]"], ["\\", "\\", 1.5]],
+    [["Caps", "capslock", 1.75], ["A", "a"], ["S", "s"], ["D", "d"], ["F", "f"], ["G", "g"], ["H", "h"], ["J", "j"],
+     ["K", "k"], ["L", "l"], [";", ";"], ["'", "'"], ["Enter", "enter", 2.25]],
+    [["Shift", "shift", 2.25], ["Z", "z"], ["X", "x"], ["C", "c"], ["V", "v"], ["B", "b"], ["N", "n"], ["M", "m"],
+     [",", ","], [".", "."], ["/", "/"], ["Shift", "shift", 2.75]],
+    [["Ctrl", "ctrl", 1.5], ["Win", "win", 1.25], ["Alt", "alt", 1.25], ["", "space", 5.5], ["Alt", "alt", 1.25],
+     ["Ctrl", "ctrl", 1.25], ["←", "left"], ["↑", "up"], ["→", "right"]],
+  ],
+  on() { return S && S.cfg.input_mode === "hybrid"; },
+  turned() { return !!S.cfg.kb_turn; },
+  // every box in the tablet's own pixels of the (turned) frame: {x, y, w, h, t: label, n: key name, k: kind}
+  layout() {
+    const turned = this.turned(), [VW, VH] = S.view || [2160, 1620], W = turned ? VH : VW, H = turned ? VW : VH, M = this.M;
+    const u = (W - 2 * M) / 15, land = W > H, rh = land ? u : Math.round(u * 1.1);
+    const ky = land ? M + this.ROW_H : H - this.TAB - 8 - 5 * rh, out = [];
+    this.ROWS.forEach((row, r) => {
+      let x = M;
+      for (const [t, n, wu] of row) {
+        const w = (wu || 1) * u;
+        if (n === "up") {
+          out.push({ x, y: ky + r * rh, w, h: rh / 2, t: "↑", n: "up", k: "key" });
+          out.push({ x, y: ky + r * rh + rh / 2, w, h: rh / 2, t: "↓", n: "down", k: "key" });
+        } else out.push({ x, y: ky + r * rh, w, h: rh, t, n, k: "key" });
+        x += w;
+      }
+    });
+    const rowY = land ? M : ky - this.ROW_H, cw = (W - 2 * M) / this.TOP.length;
+    this.TOP.forEach((n, i) => out.push({ x: M + i * cw, y: rowY, w: cw, h: this.ROW_H, t: this.TOP_LABEL[n] || n.toUpperCase(), n, k: "top" }));
+    this.BAR.forEach((n, i) => out.push({ x: i * this.TAB, y: H - this.TAB, w: this.TAB, h: this.TAB, t: this.BAR_LABEL[n], n, k: "bar" }));
+    out.push({ x: W - 2 * this.TAB, y: H - this.TAB, w: this.TAB, h: this.TAB, t: S.cfg.kb_highlight ? "■" : "A", n: "hilite", k: "bar" });
+    out.push({ x: W - this.TAB, y: H - this.TAB, w: this.TAB, h: this.TAB, t: "⌨", n: "mode", k: "bar" });
+    let pad;
+    if (land) { const py = ky + 5 * rh + M, pw = Math.min(W * 0.5, 1100); pad = { x: (W - pw) / 2, y: py, w: pw, h: H - M - py }; }
+    else pad = { x: M, y: M, w: W - 2 * M, h: rowY - 2 * M };
+    out.push(Object.assign(pad, { t: "", n: "pad", k: "pad" }));
+    return { W, H, boxes: out };
+  },
+  // frame fractions (fx, fy) -> a point on the picture's screen rectangle f. Home draws the turned
+  // (upright) screen upright, as it is held; a landscape picture shows it turned, as the glass has it.
+  rot(f) { return this.turned() && f.w > f.h; },
+  toView(f, fx, fy) {
+    return this.rot(f) ? [f.x + (1 - fy) * f.w, f.y + fx * f.h] : [f.x + fx * f.w, f.y + fy * f.h];
+  },
+  fromView(f, p, q) {  // the pen's view fractions -> frame fractions, for an upright picture
+    return this.turned() && f.w <= f.h ? [q, 1 - p] : [p, q];
+  },
+  box(f, L, b) {  // a box of the layout as a rectangle on the picture
+    const [x0, y0] = this.toView(f, b.x / L.W, b.y / L.H), [x1, y1] = this.toView(f, (b.x + b.w) / L.W, (b.y + b.h) / L.H);
+    return [Math.min(x0, x1), Math.min(y0, y1), Math.abs(x1 - x0), Math.abs(y1 - y0)];
+  },
+  draw(ctx, f, lit) {
+    const L = this.layout(), s = f.w / (this.rot(f) ? L.H : L.W);
+    if (!lit) { ctx.fillStyle = "#fff"; ctx.fillRect(f.x, f.y, f.w, f.h); }
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    for (const b of L.boxes) {
+      if (lit && !(b.k !== "pad" && lit.includes(b.n))) continue;
+      const [x, y, w, h] = this.box(f, L, b), g = Math.max(1, 5 * s);
+      ctx.lineWidth = Math.max(1, 2.5 * s);
+      ctx.strokeStyle = "#111"; ctx.fillStyle = lit ? "#111" : "#fff";
+      roundRect(ctx, x + g, y + g, w - 2 * g, h - 2 * g, (b.k === "pad" ? 22 : 12) * s);
+      if (b.k !== "bar") { ctx.fill(); ctx.stroke(); }
+      if (!b.t) continue;
+      ctx.save(); ctx.translate(x + w / 2, y + h / 2);
+      if (this.rot(f)) ctx.rotate(Math.PI / 2);
+      ctx.fillStyle = lit ? "#fff" : "#111";
+      ctx.font = `${Math.max(6, (b.k === "key" && b.t.length < 3 ? 44 : 28) * s)}px ${C.mono}`;
+      ctx.fillText(b.t, 0, 0); ctx.restore();
+    }
+    ctx.textAlign = "start"; ctx.textBaseline = "alphabetic";
+  },
+};
+
 const statics = {};
 function drawTablet(cv) {
   if (!S || !cv.offsetParent) return;
@@ -496,6 +580,12 @@ function drawTablet(cv) {
   ctx.fillStyle = C.body; ctx.fill();
   ctx.strokeStyle = C.frame; ctx.lineWidth = 1; ctx.stroke();
   ctx.fillStyle = C.screen; ctx.fillRect(f.x, f.y, f.w, f.h);
+  if (Hybrid.on()) {  // the pen covers the whole tablet; the keyboard and touchpad are what the tablet shows
+    Hybrid.draw(ctx, f);
+    tag(ctx, "HYBRID: KEYBOARD + TOUCHPAD, PEN EVERYWHERE", f.x + 6, f.y + f.h + 8, C.area);
+    statics[cv.id] = ctx.getImageData(0, 0, cv.width, cv.height);
+    return;
+  }
   const u = S.used, cl = v => Math.min(1, Math.max(0, v));
   ctx.fillStyle = C.used;
   ctx.fillRect(f.x + cl(u[0]) * f.w, f.y + cl(u[1]) * f.h, (cl(u[2]) - cl(u[0])) * f.w, (cl(u[3]) - cl(u[1])) * f.h);
@@ -531,10 +621,12 @@ function drawLive() {
     const d = window.devicePixelRatio || 1, w = cv.width / d, h = cv.height / d;
     const f = id === "scrPreview" ? Scr.frame() : frameRect(w, h);
     if (!f) continue;
+    if (Hybrid.on() && LIVE.keys && LIVE.keys.length) Hybrid.draw(ctx, f, LIVE.keys);
     drawFingers(ctx, f);
-    if (id === "scrPreview") Ink.draw(ctx, f);
+    if (id === "scrPreview" && !(Hybrid.on() && Hybrid.turned())) Ink.draw(ctx, f);
     if (!p) continue;
-    const x = f.x + p.p * f.w, y = f.y + p.q * f.h;
+    const [pp, pq] = Hybrid.on() ? Hybrid.fromView(f, p.p, p.q) : [p.p, p.q];
+    const x = f.x + pp * f.w, y = f.y + pq * f.h;
     if (!p.touching && S.cfg.view_hover === false) continue;
     if (S.cfg.view_tilt !== false && p.tilt) {
       ctx.strokeStyle = "rgba(20,30,40,0.55)"; ctx.lineWidth = 2; ctx.lineCap = "round";
@@ -565,7 +657,7 @@ function drawFingers(ctx, f) {
   if (!t || !t.pts.length) return;
   ctx.lineWidth = 3;
   for (const [p, q] of t.pts) {
-    const x = f.x + p * f.w, y = f.y + q * f.h;
+    const [x, y] = Hybrid.on() ? Hybrid.toView(f, p, q) : [f.x + p * f.w, f.y + q * f.h];
     ctx.beginPath(); ctx.arc(x, y, 13, 0, Math.PI * 2);
     ctx.strokeStyle = t.live ? C.area : C.grid;
     ctx.fillStyle = t.live ? "rgba(120,170,255,0.25)" : "rgba(128,128,128,0.2)";
@@ -1850,7 +1942,8 @@ const Scr = {
   F: '"Noto Sans", "Segoe UI", system-ui, sans-serif',
 
   layout() {  // as companion_qml.cpp: a side's panels (shortcuts, mask, tracing image) share its corner and its place
-    const [VW, VH] = S.view, c = S.cfg, cal = !!S.calibrating, P = S.panel_px, T = S.tab_px;
+    const [VW, VH] = Hybrid.on() && Hybrid.turned() ? [S.view[1], S.view[0]] : S.view;  // hybrid upright: drawn as held
+    const c = S.cfg, cal = !!S.calibrating, P = S.panel_px, T = S.tab_px;
     const onL = !cal && (c.panel === "left" || c.panel === "both"), onR = !cal && (c.panel === "right" || c.panel === "both");
     const openL = c.panel_open !== false, openR = c.panel_open_right !== false;
     const maskOn = !cal && c.mask_panel !== false && (c.masks || []).length > 0, maskSide = c.mask_side === "left" ? "left" : "right";
@@ -1958,7 +2051,9 @@ const Scr = {
     ctx.translate(ox, oy); ctx.scale(k, k);
     ctx.beginPath(); ctx.rect(0, 0, L.VW, L.VH); ctx.clip();
     ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, L.VW, L.VH);
-    if (L.cal) this.targets(ctx, L); else this.page(ctx, L);
+    if (L.cal) this.targets(ctx, L);
+    else if (Hybrid.on()) Hybrid.draw(ctx, { x: 0, y: 0, w: L.VW, h: L.VH });
+    else this.page(ctx, L);
     ctx.restore();
     return { ctx, k, ox, oy, L };
   },
