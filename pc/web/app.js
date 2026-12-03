@@ -507,7 +507,8 @@ const Hybrid = {
     [["Ctrl", "ctrl", 1.5], ["Win", "win", 1.25], ["Alt", "alt", 1.25], ["", "space", 5.5], ["Alt", "alt", 1.25],
      ["Ctrl", "ctrl", 1.25], ["←", "left"], ["↑", "up"], ["→", "right"]],
   ],
-  on() { return S && S.cfg.input_mode === "hybrid"; },
+  // the picture shows the keyboard in hybrid, except where the drawing area is being set up (Mask, Tracing)
+  on() { return S && S.cfg.input_mode === "hybrid" && !(view === "panel" && peTab !== "hybrid"); },
   turned() { return !!S.cfg.kb_turn; },
   // every box in the tablet's own pixels of the (turned) frame: {x, y, w, h, t: label, n: key name, k: kind}
   layout() {
@@ -645,7 +646,7 @@ function drawLive() {
   $("#homeReadout").innerHTML = g ? `<span><b>fingers</b> ${esc(g)}</span>` : p
     ? `<span><b>${p.eraser ? "eraser" : "pen"}</b> ${p.touching ? "down" : "hover"}</span><span><b>pressure</b> ${Math.round(p.out / 10.24)}%</span>` +
       `<span><b>tilt</b> ${p.tilt[0]}°, ${p.tilt[1]}°</span><span><b>display</b> ${p.screen[0]}, ${p.screen[1]}</span>`
-    : (S && S.connected ? "<span>Hover the pen over the tablet</span>" : "");
+    : "";
   if (view === "calibrate") {
     const max = S ? S.pressure_max : 4096, peak = LIVE.peak || 0;
     $("#peakBar").style.width = (100 * peak / max) + "%";
@@ -2401,10 +2402,9 @@ const Scr = {
   },
 
   note(L) {
-    $("#scrNote").textContent = S.screen ? "" : S.connected ? "Screen closed on the tablet" : "No tablet connected";
-    $("#scrNote").dataset.tip = "Click Finger gestures on the panel to preview that sheet.";
     const img = !!S.cfg.trace_file, mask = !!S.cfg.mask_active;
     $("#scrHint").textContent = this.mode() ? `Moving the ${this.mode() === "mask" ? "mask" : "image"}: drag, wheel or pinch` : "";
+    $("#scrHead").hidden = !this.mode();
     $("#traceMove").disabled = !img; $("#maskMove").disabled = !mask;
     $("#traceMove").classList.toggle("on", this.mode() === "trace");
     $("#maskMove").classList.toggle("on", this.mode() === "mask");

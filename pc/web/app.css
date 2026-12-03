@@ -288,6 +288,9 @@ ol.steps li .sub { color:var(--dim2); font-size:12px; margin-top:2px; }
 .toast.on { opacity:1; transform:translate(-50%, 0); }
 .legend span { white-space:nowrap; }
 .row.between > .readout { flex:1; }
+/* Home: the live pen / finger line sits on the picture's bottom edge, taking no room of its own */
+#scrWrap { position:relative; }
+.readout.over { position:absolute; left:12px; right:12px; bottom:0; margin:0; pointer-events:none; }
 
 /* desk-position picker */
 .positions { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:10px; }

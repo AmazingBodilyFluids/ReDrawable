@@ -77,15 +77,9 @@
           </div>
         </div>
         <div class="pane home-preview" id="homePrev">
-        <div class="stage-head">
-          <div class="pane-title" data-tip="As it sits on your desk. Strokes aren't shown.">Tablet screen</div>
-          <span class="hint" id="scrHint"></span>
-        </div>
-        <div class="preview-wrap stage" id="scrWrap"><canvas id="scrPreview"></canvas></div>
-        <div class="row between mts">
-          <div class="readout" id="homeReadout"></div>
-          <span class="hint" id="scrNote"></span>
-        </div>
+        <div class="stage-head" id="scrHead" hidden><span class="hint" id="scrHint"></span></div>
+        <div class="preview-wrap stage" id="scrWrap"><canvas id="scrPreview"></canvas>
+          <div class="readout over" id="homeReadout"></div></div>
         </div>
       </div>
     </section>
@@ -230,7 +224,6 @@
             <div class="taps mt" id="tapList"></div>
           </div>
           <div class="pane pe-hybrid" hidden>
-            <div class="pane-title" data-tip="The mode tab on the tablet, bottom right: keyboard and touchpad for fingers, the pen works everywhere.">Hybrid</div>
             <div class="opt"><div class="tx" data-tip="Two fingers on the touchpad. Also used by Touchpad finger mode."><div class="t1">Scrolling</div></div>
               <div class="seg" data-key="pad_scroll"><button data-v="up">Swipe up scrolls up</button><button data-v="down">Swipe up scrolls down</button></div></div>
             <div class="opt"><div class="tx" data-tip="Pinch zooms in all three. Mixed: 3 fingers sideways undo / redo, 4 fingers up Task view, down desktop, sideways last app. Drawing: undo / redo only. Windows: 3 fingers as Windows' own swipes, 4 fingers sideways switch desktops."><div class="t1">Gestures</div></div>
@@ -241,7 +234,6 @@
             <div class="taps mt" id="topList"></div>
           </div>
           <div class="pane pe-mask" hidden>
-            <div class="pane-title" data-tip="A stencil for the pen: black blocks it, white lets it through. None turns it off.">Pen mask</div>
             <div class="opt"><div class="tx" data-tip="Side of the tablet for the mask panel and its corner tab. Off removes the tab. Opening it folds the other panels."><div class="t1">Show</div></div>
               <div class="seg maskSide"><button data-v="left">Left</button><button data-v="right">Right</button><button data-v="off">Off</button></div></div>
             <div class="opt"><div class="tx" data-tip="Default: tab always shown, pen and fingers use it. Pen hover: with that side's panels folded, the tab shows only while the pen hovers along the edge. Finger only: the pen draws through the tab and panel, only fingers use them."><div class="t1">Button</div></div>
@@ -266,7 +258,6 @@
             <div class="opt" style="display:block"><div class="range-row"><span data-tip="Left: softer greys. Right: towards a hard black and white cut-out.">Contrast</span><input type="range" min="0.25" max="6" step="0.25" data-key="mask_contrast" data-type="float"><span class="v" id="maskConV"></span></div></div>
           </div>
           <div class="pane pe-trace" hidden>
-            <div class="pane-title" data-tip="Pictures to trace over. The tablet's panel switches between them.">Tracing image</div>
             <div class="opt"><div class="tx" data-tip="Side of the tablet for the tracing image panel and its corner tab. Off removes the tab. Opening it folds the other panels."><div class="t1">Show</div></div>
               <div class="seg traceSide"><button data-v="left">Left</button><button data-v="right">Right</button><button data-v="off">Off</button></div></div>
             <div class="opt"><div class="tx" data-tip="Default: tab always shown, pen and fingers use it. Pen hover: with that side's panels folded, the tab shows only while the pen hovers along the edge. Finger only: the pen draws through the tab and panel, only fingers use them."><div class="t1">Button</div></div>
