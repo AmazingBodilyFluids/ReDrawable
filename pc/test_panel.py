@@ -902,6 +902,20 @@ class WiFi(unittest.TestCase):
         self.addCleanup(setattr, core, "port_open", real)
         return e
 
+    def test_cable_out_carries_on_over_wifi(self):  # Settings > Switch with the cable
+        for switch, want in ((True, True), (False, False)):
+            e = self.engine(cable_switch=switch, wifi=True, wifi_host="192.168.0.100", host_key="k")
+            e.companion = types.SimpleNamespace(chan=1)
+            e.mouse = keys.Mouse(send=lambda *a: None, cursor=lambda: (0, 0), desk=lambda: (0, 0, 1, 1))
+            e.manual_off, e.link, e.ssh_port, e.wifi_up, e.status = False, True, True, False, ("connected", "")
+            e.wifi_go = e.wifi_knock = e.wifi_lost = e.wifi_search_at = 0
+            e.set_status = lambda kind, text: setattr(e, "status", (kind, text))
+            real, core.usb_link = core.usb_link, lambda h: False
+            self.addCleanup(setattr, core, "usb_link", real)
+            e.on_disconnected(e.worker)
+            self.assertEqual(bool(e.wifi_go), want)
+            self.assertEqual(e.status[0], "connecting" if want else "idle")
+
     def test_finds_the_tablet_at_a_new_address_by_its_key_only(self):
         self.assertEqual(len(core.lan_candidates("192.168.0.100", "192.168.0.20")), 252)
         self.assertEqual(core.lan_candidates("8.8.8.8", "81.2.3.4"), [])         # public: never scan

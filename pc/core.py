@@ -48,6 +48,8 @@ DEFAULTS = {
     "tilt": True, "feedback": "indirect", "companion_rot": "Match calibration",
     # plug-and-play
     "auto_connect": True, "auto_output": True, "trail_ms": 1500,
+    "wifi_auto": False,            # Wi-Fi connects by itself when the tablet answers there (no Connect press)
+    "cable_switch": False,         # plugging the cable in moves a Wi-Fi session to USB; unplugging moves to Wi-Fi
     "onboarded": False,
     # window: colour theme (web/themes.css), and whether closing the window keeps the app in the tray
     "theme": "intaglio", "close_to_tray": True,
@@ -2013,8 +2015,20 @@ class Engine:
                 link = usb_link(host) if host.startswith("10.11.99.") else port_open(host, 22)
                 ssh = link and port_open(host, 22)
                 self.via = "usb" if ssh else ""
-                # Wi-Fi never connects by itself, only after Connect is pressed (wifi_go)
-                if not ssh and self.cfg.get("wifi") and self.cfg.get("wifi_host") and self.wifi_go:
+                # Wi-Fi connects after Connect is pressed (wifi_go), or by itself with "Connect over
+                # Wi-Fi automatically" (knocking more slowly: each knock starts an SSH process there)
+                auto = (self.cfg.get("wifi_auto") and self.cfg["onboarded"] and not self.manual_off
+                        and not self.wifi_go and time.time() >= self.retry_at)
+                if auto and not ssh and self.cfg.get("wifi") and self.cfg.get("wifi_host") and time.time() >= self.wifi_knock:
+                    self.wifi_knock = time.time() + 10
+                    self.wifi_up = port_open(self.cfg["wifi_host"], 22, 0.5)
+                    if self.wifi_up:
+                        link = ssh = True
+                        self.via = "wifi"
+                        self.wifi_lost = 0
+                    else:
+                        self.maybe_search_wifi()
+                elif not ssh and self.cfg.get("wifi") and self.cfg.get("wifi_host") and self.wifi_go:
                     if time.time() > self.wifi_go and not self.wifi_up:
                         self.wifi_go = 0
                         self.set_status("error", f"The tablet didn't answer on Wi-Fi (last seen at {self.cfg['wifi_host']}). "
@@ -2028,6 +2042,21 @@ class Engine:
                         self.wifi_lost = 0
                     else:
                         self.maybe_search_wifi()
+            if (self.connected and self.via == "wifi" and self.cfg.get("cable_switch") and host.startswith("10.11.99.")
+                    and usb_link(host) and port_open(host, 22)):
+                # the cable went in during a Wi-Fi session: move to USB (the watch connects it next round)
+                print("cable in: switching from Wi-Fi to USB", flush=True)
+                self.companion.stop()
+                w, self.worker = self.worker, None
+                if w:
+                    w.shutdown()
+                self.output_on = False
+                self.cal = None
+                self.via = ""
+                self.wifi_up = False
+                self.link = self.ssh_port = False   # so the watch sees the cable as new and connects it
+                self._stop.wait(1.0)
+                continue
             if (link, ssh) != (self.link, self.ssh_port):
                 self.link, self.ssh_port = link, ssh
                 if not link:
@@ -2037,7 +2066,8 @@ class Engine:
                         self.set_status("idle", "Waiting for the tablet: plug in the USB cable" + (
                             ", or press Connect to use Wi-Fi" if self.cfg.get("wifi") else ""))
                 self.changed()
-            if (ssh and self.cfg["onboarded"] and (self.cfg["auto_connect"] or self.via == "wifi") and not self.manual_off
+            if (ssh and self.cfg["onboarded"] and (self.cfg["auto_connect"] or self.via == "wifi" or self.cfg.get("cable_switch"))
+                    and not self.manual_off
                     and time.time() >= self.retry_at and not (self.worker and self.worker.is_alive())):
                 self.connect()
             self._stop.wait(1.0)
@@ -2252,7 +2282,17 @@ class Engine:
                 self.link = self.ssh_port = self.wifi_up = False
                 self.wifi_knock = time.time() + 3
             if self.via == "wifi":
-                self.wifi_go = 0  # Wi-Fi reconnects only on a button press
+                self.wifi_go = 0  # Wi-Fi reconnects on a button press (or by itself with wifi_auto)
+            elif (self.via == "usb" and self.cfg.get("cable_switch") and self.cfg.get("wifi") and self.cfg.get("wifi_host")
+                    and not self.link and not self.manual_off):
+                # unplugged: carry on over Wi-Fi, as if Connect were pressed
+                print("cable out: switching from USB to Wi-Fi", flush=True)
+                self.wifi_go = time.time() + 25
+                self.wifi_knock = self.wifi_lost = self.wifi_search_at = 0
+                self.wifi_up = False
+                self.set_status("connecting", "Cable out: looking for the tablet on Wi-Fi…")
+                self.changed()
+                return
             if self.status[0] != "error":
                 self.set_status("idle", "Tablet disconnected" if self.link else
                                 "Wi-Fi connection lost. The notebook app is back on the tablet." if self.via == "wifi" else
