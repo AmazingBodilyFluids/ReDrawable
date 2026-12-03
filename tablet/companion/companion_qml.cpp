@@ -426,19 +426,19 @@ Window {
             }
         } else if (c === "light") lightPct = parseInt(a[0])
         else if (c === "unlatch") latched = ({})
-        else if (c === "imode") { if (["draw", "pad", "keys"].indexOf(a[0]) >= 0) imode = a[0]; kbTurn = a[1] === "1" }
+        else if (c === "imode") { imode = a[0] === "hybrid" ? "hybrid" : "tablet"; kbTurn = a[1] === "1" }
     }
 
-    // ------------------------------------------------ input modes: the mode tab (top right) picks
-    // draw (the pen tablet), pad (the screen is a touchpad) or keys (keyboard, touchpad under it).
-    // Both non-draw screens have the left panel's buttons as a row along the top. Keys fire when
-    // the finger lifts, so resting fingers type nothing; Shift / Ctrl / Alt / Win go down at once
-    // (hold one and tap a key), and a quick tap on its own locks it for the next key. Keys never
-    // flash: the PC's screen is the feedback, and the e-paper runs in Mono mode for these screens.
-    property string imode: "draw"
-    property bool modeMenu: false
+    // ------------------------------------------------ input modes: the mode tab (bottom right)
+    // switches between tablet (the pen tablet) and hybrid: a row of the left panel's buttons, a
+    // keyboard and a touchpad for the fingers, while the pen stays a pen all over the screen (the
+    // tablet draws no ink there). Keys fire when the finger lifts, so resting fingers type nothing;
+    // Shift / Ctrl / Alt / Win go down at once (hold one and tap a key), and a quick tap on its own
+    // locks it for the next key. Keys never flash: the PC's screen is the feedback, and the e-paper
+    // runs in Mono mode for this screen.
+    property string imode: "tablet"
     property int modeMono: -1
-    readonly property bool imodeOn: mode === "ink" && imode !== "draw"
+    readonly property bool imodeOn: mode === "ink" && imode === "hybrid"
     // The rotate button (last in the top row) turns the keyboard / touchpad screens a quarter turn
     // against the tablet's own orientation, so they can be used upright while drawing is landscape
     // (or the other way round). imFrame is that turned frame; with no turn it is the view itself.
@@ -451,32 +451,17 @@ Window {
     readonly property real kbRowY: 100
     readonly property real kbRowH: 120
     readonly property real kbM: 20
-    readonly property var imodeNames: ({draw: "Draw", pad: "Touchpad", keys: "Keyboard"})
-    onImodeChanged: { kbReset(); modeMenu = false; refreshScreen() }
-    function modeTabX() {
-        return imode === "draw" ? fw - (kinds("right").length + 1) * tabS : fw - tabS
-    }
+    onImodeChanged: { kbReset(); refreshScreen() }
     function modeTabShown() { return mode === "ink" }
     function modeTabHit(p) {
-        return modeTabShown() && p.y >= 0 && p.y < tabS && p.x >= modeTabX() && p.x < modeTabX() + tabS
+        return modeTabShown() && p.x >= fw - tabS && p.x < fw && p.y >= fh - tabS && p.y < fh
     }
-    function modeMenuItems() { return ["draw", "pad", "keys"].filter(function (m) { return m !== imode }) }
-    function modeMenuHit(p) {  // the menu item under p, or ""
-        if (!modeMenu) return ""
-        var x1 = modeTabX() + tabS, x0 = x1 - 360
-        if (p.x < x0 || p.x >= x1) return ""
-        var i = Math.floor((p.y - tabS - 8) / tabS)
-        var it = modeMenuItems()
-        return p.y >= tabS + 8 && i >= 0 && i < it.length ? it[i] : ""
+    function modeTouch(p) {  // a tap at p on the mode tab switches mode: true if it took it
+        if (!modeTabHit(p)) return false
+        imode = imode === "hybrid" ? "tablet" : "hybrid"
+        act("imode " + imode)
+        return true
     }
-    function modeTouch(p) {  // a tap at p on the tab or its menu: true if it took it
-        if (modeTabHit(p)) { modeMenu = !modeMenu; modeMenuClose.restart(); return true }
-        var m = modeMenuHit(p)
-        if (m !== "") { modeMenu = false; imode = m; act("imode " + m); return true }
-        if (modeMenu) { modeMenu = false; return true }   // a tap anywhere else just closes it
-        return false
-    }
-    Timer { id: modeMenuClose; interval: 5000; onTriggered: win.modeMenu = false }
 
     // the row of shortcut buttons: the left panel's buttons, "none" ones left out
     function kbRow() {
@@ -506,11 +491,10 @@ Window {
     property var kb: kbLayout(fw, fh, imode)
     function kbLayout(W, H, im) {
         var M = kbM, top = kbRowY + kbRowH + M, keys = [], pad
-        if (im === "pad") return {keys: [], pad: {x: M, y: top, w: W - 2 * M, h: H - M - top}}
-        if (im !== "keys") return {keys: [], pad: null}
+        if (im !== "hybrid") return {keys: [], pad: null}
         var kw = W - 2 * M, u = kw / 15, land = W > H
         var rh = land ? u : Math.round(u * 1.1)
-        var ky = land ? top : H - M - 5 * rh
+        var ky = land ? top : H - tabS - 8 - 5 * rh   // upright: the mode tab keeps the bottom-right corner
         for (var r = 0; r < kbRows.length; r++) {
             var x = M
             for (var c = 0; c < kbRows[r].length; c++) {
@@ -640,25 +624,34 @@ Window {
         lastPad = line
         act(line)
     }
-    property bool tabPen: false    // the pen went down on the mode tab or its menu
-    property bool kbPenOn: false   // the pen is down on the keyboard screen
-    function imodePen(pv, touching) {  // the pen on the mode tab / the keyboard screen: true if taken
+    property bool tabPen: false    // the pen went down on the mode tab
+    function imodePen(pv, touching) {  // true if the tablet takes the pen (the PC may still use it)
+        if (imodeOn) return true       // hybrid: the pen is the PC's everywhere, no ink here
         var p = toFrame(pv)
-        if (touching && !tabPen && !kbPenOn && (modeTabHit(p) || modeMenu)) { tabPen = true; modeTouch(p); return true }
+        if (touching && !tabPen && modeTabHit(p)) { tabPen = true; modeTouch(p); return true }
         if (tabPen) { if (!touching) tabPen = false; return true }
-        if (!imodeOn) return false
-        if (touching && !kbPenOn) { kbPenOn = true; kbPress("pen", p, 0, true) }
-        else if (!touching && kbPenOn) { kbPenOn = false; kbRelease("pen", p) }
-        return true
+        return false
     }
 
-    function drawModeIcon(c, m, cx, cy, col) {  // pen, touchpad, keyboard: the mockup's line icons
-        c.reset(); c.strokeStyle = col; c.lineWidth = 4; c.lineJoin = "round"; c.lineCap = "round"
+    function drawModeIcon(c, m, cx, cy, col) {  // tablet = pen, hybrid = keyboard; thin lines like the panel's
+        c.reset(); c.strokeStyle = col; c.lineWidth = 2.4; c.lineJoin = "round"; c.lineCap = "round"
         c.save(); c.translate(cx, cy); c.scale(1.25, 1.25); c.beginPath()
-        if (m === "draw") { c.moveTo(-14, 14); c.lineTo(10, -10); c.lineTo(16, -4); c.lineTo(-8, 20); c.closePath(); c.moveTo(-18, 22); c.lineTo(-14, 14); c.lineTo(-8, 20); c.closePath() }
-        else if (m === "pad") { c.rect(-22, -16, 44, 32); c.moveTo(-22, 6); c.lineTo(22, 6); c.moveTo(0, 6); c.lineTo(0, 16) }
+        if (m === "tablet") { c.moveTo(-14, 14); c.lineTo(10, -10); c.lineTo(16, -4); c.lineTo(-8, 20); c.closePath(); c.moveTo(-18, 22); c.lineTo(-14, 14); c.lineTo(-8, 20); c.closePath() }
         else { c.rect(-24, -14, 48, 28); for (var i = 0; i < 4; i++) { c.moveTo(-16 + i * 10, -6); c.lineTo(-12 + i * 10, -6) } c.moveTo(-12, 4); c.lineTo(12, 4) }
         c.stroke(); c.restore()
+    }
+    function drawRotateIcon(c, cx, cy, size) {  // Ted's rotate icon (24 x 24 viewBox), drawn as arcs and lines
+        var k = size / 24
+        c.reset(); c.strokeStyle = "black"; c.lineCap = "round"; c.lineJoin = "round"
+        c.save(); c.translate(cx - 12 * k, cy - 12 * k); c.scale(k, k); c.lineWidth = 2.6 / k
+        var ox = 11.966, oy = 12.05, r = 7.05
+        c.beginPath(); c.moveTo(22, 12); c.lineTo(19, 15); c.lineTo(16, 12); c.stroke()             // arrow heads
+        c.beginPath(); c.moveTo(2, 12); c.lineTo(5, 9); c.lineTo(8, 12); c.stroke()
+        c.beginPath(); c.moveTo(19.016, 14); c.lineTo(19.016, 12.05)                                // upper arc
+        c.arc(ox, oy, r, 0, Math.atan2(6.22 - oy, 8 - ox), true); c.stroke()
+        c.beginPath(); c.arc(ox, oy, r, Math.atan2(17.845 - oy, 16.016 - ox), Math.PI, false)     // lower arc
+        c.lineTo(5, 10); c.stroke()
+        c.restore()
     }
     function clearInk() {
         stroke = null; last = null; lastStroke = null; held = null
@@ -1489,8 +1482,7 @@ Window {
                 for (var i = 0; i < pts.length; i++) {
                     var t = pts[i], p = Qt.point(t.x, t.y)
                     console.warn("LOG:touch " + Math.round(t.x) + "," + Math.round(t.y) + " size " + Math.round(win.touchSize(t)))
-                    if (win.modeTabHit(p) || win.modeMenu) {  // the mode tab and its menu
-                        win.modeTouch(p)
+                    if (win.modeTouch(p)) {  // the mode tab
                         var tbm = win.touchBtn; tbm[t.pointId] = -1; win.touchBtn = tbm
                         continue
                     }
@@ -1631,15 +1623,9 @@ Window {
                     color: on ? "black" : "white"; border.color: "black"; border.width: 3; antialiasing: false
                     Text { visible: !parent.rot; anchors.centerIn: parent; width: parent.width - 12; horizontalAlignment: Text.AlignHCenter
                            elide: Text.ElideRight; text: parent.rot ? "" : parent.b.t; font.pixelSize: 34; color: parent.on ? "white" : "black" }
-                    Canvas {  // rotate: a three-quarter circle with an arrow head
+                    Canvas {  // rotate
                         visible: parent.rot; anchors.fill: parent
-                        onPaint: {
-                            var c = getContext("2d"), cx = width / 2, cy = height / 2, r = 26
-                            c.reset(); c.strokeStyle = "black"; c.lineWidth = 5; c.lineCap = "round"; c.lineJoin = "round"
-                            c.beginPath(); c.arc(cx, cy, r, -Math.PI * 0.35, Math.PI * 1.25); c.stroke()
-                            var ax = cx + r * Math.cos(-Math.PI * 0.35), ay = cy + r * Math.sin(-Math.PI * 0.35)
-                            c.beginPath(); c.moveTo(ax - 16, ay - 4); c.lineTo(ax, ay); c.lineTo(ax + 2, ay - 16); c.stroke()
-                        }
+                        onPaint: win.drawRotateIcon(getContext("2d"), width / 2, height / 2, 64)
                     }
                 }
             }
@@ -1670,7 +1656,7 @@ Window {
                 onPressed: (pts) => {
                     for (var i = 0; i < pts.length; i++) {
                         var t = pts[i], p = Qt.point(t.x, t.y)
-                        if (win.modeTabHit(p) || win.modeMenu) { win.modeTouch(p); var x = win.kbTouch; x[t.pointId] = {}; win.kbTouch = x; continue }
+                        if (win.modeTouch(p)) { var x = win.kbTouch; x[t.pointId] = {}; win.kbTouch = x; continue }
                         win.kbPress(t.pointId, p, win.touchSize(t), false)
                     }
                 }
@@ -1680,31 +1666,15 @@ Window {
             }
         }
 
-        // ------------------------------------------------ the mode tab (S2: one tab, drops open)
+        // ------------------------------------------------ the mode tab: bottom right, a line icon only
         Item {
             visible: win.modeTabShown()
-            x: win.modeTabX(); y: 0; width: win.tabS; height: win.tabS
-            Rectangle { x: 4; y: 4; width: parent.width - 8; height: parent.height - 8; radius: 18; color: "black"; antialiasing: false }
+            x: win.fw - win.tabS; y: win.fh - win.tabS; width: win.tabS; height: win.tabS
             Canvas {
-                id: modeIcon
                 anchors.fill: parent
                 property string m: win.imode
                 onMChanged: requestPaint()
-                onPaint: win.drawModeIcon(getContext("2d"), m, width / 2, height / 2, "white")
-            }
-        }
-        Repeater {  // its menu: the other two modes, under the tab
-            model: win.modeMenu && win.modeTabShown() ? win.modeMenuItems() : []
-            Rectangle {
-                x: win.modeTabX() + win.tabS - 360; y: win.tabS + 8 + index * win.tabS
-                width: 352; height: win.tabS - 6; radius: 14; color: "white"; border.color: "black"; border.width: 3
-                antialiasing: false
-                Canvas {
-                    width: 70; height: parent.height
-                    property string m: modelData
-                    onPaint: win.drawModeIcon(getContext("2d"), m, width / 2 + 6, height / 2, "black")
-                }
-                Text { x: 86; anchors.verticalCenter: parent.verticalCenter; text: win.imodeNames[modelData]; font.pixelSize: 38 }
+                onPaint: win.drawModeIcon(getContext("2d"), m, width / 2, height / 2, "black")
             }
         }
         }  // imFrame

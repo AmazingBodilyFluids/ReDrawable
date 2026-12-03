@@ -563,7 +563,7 @@ class TraceMask(Profiles):
 
 
 class InputModes(unittest.TestCase):
-    """The tablet's mode tab: draw, touchpad (pad), keyboard (keys)."""
+    """The tablet's mode tab (bottom right): tablet, or hybrid (keyboard + touchpad, pen everywhere)."""
 
     def pen(self, p, q):
         return types.SimpleNamespace(x=p, y=q, in_range=True)
@@ -573,21 +573,20 @@ class InputModes(unittest.TestCase):
         e.mapper = types.SimpleNamespace(oriented=lambda u, v: (u, v), uv=lambda x, y: (x, y))
         e.save = lambda: None
         e.lock = threading.RLock()
+        e.cfg["panel_open"] = True
         return e
 
     def test_mode_tab_switches_and_fingers_become_a_touchpad(self):
         e = self.engine(panel_profiles=[{"name": "P", "buttons": [], "buttons_right": [], "touch": "shortcuts"}], panel_profile=0)
-        e.tablet_action("imode keys")
-        self.assertIn(("input_mode", "keys"), e.settings)
+        e.tablet_action("imode hybrid")
         e.tablet_action("imode bogus")
-        self.assertEqual(e.settings, [("input_mode", "keys")])
+        self.assertEqual(e.settings, [("input_mode", "hybrid")])
         self.assertEqual(e.touch_mode(), "shortcuts")
-        for m in ("pad", "keys"):
-            e.cfg["input_mode"] = m
-            self.assertEqual(e.touch_mode(), "touchpad")
+        e.cfg["input_mode"] = "hybrid"
+        self.assertEqual(e.touch_mode(), "touchpad")
 
     def test_keys_tap_and_modifiers_hold_without_the_alt_mask(self):
-        e = self.engine(input_mode="keys")
+        e = self.engine(input_mode="hybrid")
         e.tablet_action("key ctrl 1")
         e.tablet_action("keytap c")
         e.tablet_action("key ctrl 0")
@@ -601,18 +600,19 @@ class InputModes(unittest.TestCase):
         e.tablet_action("keytap nosuchkey")
         self.assertEqual(e.sent, [(0x14, False), (0x14, True)])
 
-    def test_pen_over_the_keyboard_and_the_pads_row(self):
-        e = self.engine(input_mode="keys")
-        self.assertTrue(e.over_panel(self.pen(0.5, 0.9)))                 # keyboard: the pen taps keys
-        e.cfg["input_mode"] = "pad"
-        self.assertTrue(e.over_panel(self.pen(0.5, 100 / 1620)))         # the shortcut row
-        self.assertFalse(e.over_panel(self.pen(0.5, 0.5)))               # the pad: the pen is a pen
-        e.cfg["kb_turn"] = True                                          # turned: the row runs down the right edge
-        self.assertTrue(e.over_panel(self.pen(1 - 100 / 2160, 0.5)))
-        self.assertFalse(e.over_panel(self.pen(0.5, 100 / 1620)))
+    def test_pen_is_a_pen_all_over_the_hybrid_screen(self):
+        e = self.engine(input_mode="tablet", panel="left")
+        f = core.PANEL_PX / 2160
+        self.assertTrue(e.over_panel(self.pen(f / 2, 0.5)))              # tablet: the open panel
+        self.assertTrue(e.over_panel(self.pen(0.99, 0.99)))              # tablet: the mode tab, bottom right
+        self.assertAlmostEqual(e.effective_area()[0], f)
+        e.cfg["input_mode"] = "hybrid"
+        for p, q in ((f / 2, 0.5), (0.99, 0.99), (0.5, 0.05), (0.5, 0.5)):
+            self.assertFalse(e.over_panel(self.pen(p, q)), (p, q))
+        self.assertEqual(e.effective_area()[0], e.cfg["area"][0])       # the whole tablet maps to the screen
 
     def test_rotate_button_is_kept_and_releases_keys(self):
-        e = self.engine(input_mode="keys")
+        e = self.engine(input_mode="hybrid")
         e.tablet_action("key shift 1")
         e.tablet_action("kbturn 1")
         self.assertTrue(e.cfg["kb_turn"])
@@ -706,8 +706,7 @@ class PanelGeometry(unittest.TestCase):
         self.assertEqual(e.effective_area()[2], 1.0)
         for i in range(3):
             self.assertTrue(e.over_panel(self.pen(1 - (i + 0.5) * T / w, 0.01)), i)
-        self.assertTrue(e.over_panel(self.pen(1 - 3.5 * T / w, 0.01)))      # the mode tab, after them
-        self.assertFalse(e.over_panel(self.pen(1 - 4.5 * T / w, 0.01)))
+        self.assertFalse(e.over_panel(self.pen(1 - 3.5 * T / w, 0.01)))
         self.assertFalse(e.over_panel(self.pen(1 - T / 2 / w, 0.5)))
         e.cfg.update(trace_side="left")                                      # each kind sits on its own side
         self.assertEqual((e.side_kinds("left"), e.side_kinds("right")), (["trace"], ["keys", "mask"]))

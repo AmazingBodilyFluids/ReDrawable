@@ -63,8 +63,8 @@ DEFAULTS = {
     # TOUCH_MAJOR: measured fingertips 6-16 (raw 8-21), resting palm edge 19-49 (raw 25-63)
     "palm_size": 20,
     "touchpad_speed": 1.0,
-    "input_mode": "draw",
-    "kb_turn": False,              # keyboard / touchpad screens turned a quarter against the tablet screen          # the tablet's mode tab: draw | pad (touchpad) | keys (keyboard + pad)
+    "input_mode": "tablet",        # the tablet's mode tab: tablet (pen tablet) | hybrid (keyboard + touchpad, pen everywhere)
+    "kb_turn": False,              # the hybrid screen turned a quarter against the tablet screen (upright)
     "pressure_smooth": 0.0,  # 0 = off; up to 1 = strongest (rt.PressureSmoother)  # touchpad finger mode: cursor pixels per screen pixel of finger travel
     "panel_buttons": None,  # filled from DEFAULT_BUTTONS below; always the active profile's buttons
     "panel_buttons_right": None,  # the same for the right-hand panel (DEFAULT_BUTTONS_RIGHT)
@@ -332,10 +332,9 @@ def clean_taps(taps):
     return out
 
 
-INPUT_MODES = ("draw", "pad", "keys")
-# The tablet's keyboard and touchpad screens (companion_qml.cpp, kb*): the shortcut row runs
-# across the top under the mode tab, so the pen is the tablet's above ROW_END (view pixels).
-ROW_END = 240
+INPUT_MODES = ("tablet", "hybrid")
+# Hybrid (companion_qml.cpp, kb*): a row of the panel's buttons, a keyboard and a touchpad for the
+# fingers; the pen is a pen all over the screen. The mode tab sits in the bottom-right corner.
 
 ROTATIONS = {"Match calibration": None, "Portrait": 0, "Landscape, left side up": 3,
              "Landscape, right side up": 1, "Upside down": 2}
@@ -1050,7 +1049,7 @@ class Engine:
                 val = max(0.0, min(1.0, float(val)))
             if key == "input_mode":
                 if val not in INPUT_MODES:
-                    val = "draw"
+                    val = "tablet"
                 self.keys.release_all()  # keys held on the keyboard screen end with it
                 if self.touchpad:
                     self.touchpad.mute()
@@ -1166,7 +1165,7 @@ class Engine:
 
     def panel_frac(self, side="left"):
         """Share of the tablet (across, as it sits) the open panel on this side takes, or 0."""
-        if not self.panel_shown(side) or not self.panel_open(side) or self.panel_fingers_only():
+        if not self.panel_shown(side) or not self.panel_open(side) or self.panel_fingers_only() or self.hybrid():
             return 0.0  # Finger only: the panel keeps nothing from the pen
         return self.panel_px() / self.view_size()[0]
 
@@ -1194,7 +1193,12 @@ class Engine:
 
     # The three kinds of panel: "keys" (shortcuts, one a side), "mask", "trace". A side's panels each
     # have a corner tab, in this order from the corner, and open in the same place, one at a time.
+    def hybrid(self):
+        return self.cfg.get("input_mode") == "hybrid" and self.companion.running
+
     def side_kinds(self, side):
+        if self.hybrid():  # the hybrid screen covers the panels
+            return []
         kinds = ["keys"] if self.panel_shown(side) else []
         if self.strip_avail() and self.strip_side() == side:
             kinds.append("mask")
@@ -1226,7 +1230,7 @@ class Engine:
     def side_reserved(self, side):
         """Share of the tablet on this side that its open panel keeps from the pen."""
         kind = self.open_kind(side)
-        if not kind or self.kind_show(kind) == "tap":
+        if not kind or self.kind_show(kind) == "tap" or self.hybrid():
             return 0.0  # Finger only: the pen draws through the panel
         return self.panel_px() / self.view_size()[0]
 
@@ -1243,7 +1247,7 @@ class Engine:
         the pen)."""
         if not s.in_range or not self.mapper or self.cal is not None:
             return 0
-        if not self.cfg.get("mask_on"):
+        if not self.cfg.get("mask_on") or self.hybrid():  # the hybrid screen shows no mask
             return 0
         return self.pmask.level(*self.mapper.oriented(*self.mapper.uv(s.x, s.y)))
 
@@ -1630,14 +1634,9 @@ class Engine:
         p, q = self.mapper.oriented(*self.mapper.uv(s.x, s.y))
         w, h = self.view_size()
         y = q * h
-        imode = self.cfg.get("input_mode")
-        if imode == "keys":  # the pen taps keys on the tablet's keyboard
-            return True
-        if imode == "pad":   # the shortcut row and the mode tab above it; the pen is a pen below
-            # turned a quarter (clockwise), the screen's top edge lies along the view's right edge
-            return (1 - p) * w < ROW_END if self.cfg.get("kb_turn") else y < ROW_END
-        # the mode tab, after the right side's panel tabs
-        if y < TAB_PX and len(self.side_kinds("right")) * TAB_PX <= (1 - p) * w < (len(self.side_kinds("right")) + 1) * TAB_PX:
+        if self.hybrid():  # the pen is a pen all over the hybrid screen
+            return False
+        if y >= h - TAB_PX and (1 - p) * w < TAB_PX:  # the mode tab, bottom right
             return True
         peek = getattr(self, "peek", ())
         for side in ("left", "right"):
@@ -2324,7 +2323,7 @@ class Engine:
             return
         self.refresh_mapper()  # the panel's share of the tablet depends on mode and rotation
         c.send(f"rot {self.companion_rotation()}")
-        c.send(f"imode {self.cfg.get('input_mode', 'draw')} {int(bool(self.cfg.get('kb_turn')))}")
+        c.send(f"imode {self.cfg.get('input_mode', 'tablet')} {int(bool(self.cfg.get('kb_turn')))}")
         shown = self.panel_shown()
         if self.model.panel_cols != 2:  # sent only then, so the other models' tablet screen is as before
             c.send(f"cols {self.model.panel_cols}")
@@ -2471,7 +2470,7 @@ class Engine:
         self.set("onboarded", True)
 
     def touch_mode(self):
-        if self.cfg.get("input_mode") in ("pad", "keys"):
+        if self.cfg.get("input_mode") == "hybrid":
             return "touchpad"
         return self.cfg["panel_profiles"][self.cfg["panel_profile"]].get("touch", "shortcuts")
 
