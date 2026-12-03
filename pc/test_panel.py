@@ -1153,6 +1153,15 @@ class TouchPadMode(unittest.TestCase):
         p.update(three(500)); p.update(three(300)); p.update(three(100)); p.update({})
         self.assertEqual(got, ["swipe3 left"])
 
+    def test_custom_top_row(self):  # an F-key replaced by a shortcut; others stay F-keys
+        e = InputModes.engine(InputModes(), input_mode="hybrid")
+        e.kb_seen = {}
+        e.cfg["kb_top"] = core.clean_kb_top({"f1": {"t": "Save", "keys": "Ctrl + S"}, "f2": {"t": "x", "keys": "nosuchkey"}})
+        self.assertEqual(e.cfg["kb_top"], {"f1": {"t": "Save", "keys": "ctrl+s"}})
+        self.assertEqual(core.kb_top_labels(e.cfg["kb_top"])[:2], ["Save", ""])
+        e.tablet_action("keytap f1"); e.tablet_action("keytap f2")
+        self.assertEqual([vk for vk, up in e.sent if not up], [0x11, ord("S"), 0x71])
+
     def test_gesture_sets(self):
         e = InputModes.engine(InputModes(), input_mode="hybrid")
         e.tablet_action = lambda a: e.sent.append(a)

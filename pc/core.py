@@ -67,6 +67,7 @@ DEFAULTS = {
     "kb_turn": False,              # the hybrid screen turned a quarter against the tablet screen (upright)
     "pad_scroll": "up" if sys.platform.startswith("linux") else "down",  # hybrid / touchpad: swipe up scrolls up | down
     "kb_highlight": False,
+    "kb_top": {},                  # hybrid top row: F-keys replaced by shortcuts (clean_kb_top)
     "pad_gestures": "mixed",       # touchpad gestures: mixed (3 fingers undo/redo, 4 Windows) | drawing | windows
     "swipe_words": [],             # swipe typing: words the user picked from the suggestions (learned)         # hybrid keys turn black while pressed (the toggle by the mode tab)
     "pressure_smooth": 0.0,  # 0 = off; up to 1 = strongest (rt.PressureSmoother)  # touchpad finger mode: cursor pixels per screen pixel of finger travel
@@ -337,6 +338,30 @@ def clean_taps(taps):
 
 
 INPUT_MODES = ("tablet", "hybrid")
+KB_TOP_SLOTS = tuple(f"f{n}" for n in range(1, 13))   # the hybrid top row's F-keys, each replaceable by a shortcut
+
+
+def clean_kb_top(top):
+    """Validated copy of the hybrid top row's custom keys: {"f1": {"t": title, "keys": spec}, ...};
+    a slot without keys is the plain F-key."""
+    top = top if isinstance(top, dict) else {}
+    out = {}
+    for slot in KB_TOP_SLOTS:
+        t = top.get(slot) if isinstance(top.get(slot), dict) else {}
+        k = str(t.get("keys") or "").lower().replace(" ", "")
+        try:
+            k = "+".join(keys.parse(k)) if k else ""
+        except ValueError:
+            k = ""
+        if k:
+            out[slot] = {"t": str(t.get("t") or "")[:10], "keys": k}
+    return out
+
+
+def kb_top_labels(top):
+    """The 12 labels the tablet shows ("" = the F-key's own)."""
+    top = clean_kb_top(top)
+    return [(top[s]["t"] or keys.label(top[s]["keys"])) if s in top else "" for s in KB_TOP_SLOTS]
 # Hybrid (companion_qml.cpp, kb*): a row of the panel's buttons, a keyboard and a touchpad for the
 # fingers; the pen is a pen all over the screen. The mode tab sits in the bottom-right corner.
 
@@ -1033,6 +1058,8 @@ class Engine:
                 self.keys.release_all()  # a held key belongs to the old layout's buttons
             if key == "taps":
                 val = clean_taps(val)
+            if key == "kb_top":
+                val = clean_kb_top(val)
             if key in SHOW_KEYS.values() and val not in ("always", "hover", "tap"):
                 val = "always"
             if key == "mask_show" and val == "hover":  # starts folded: its tab shows on hover
@@ -1114,7 +1141,7 @@ class Engine:
                    "paper", "paper_mm", "trace_file", "trace_opacity", "trace_scale", "trace_x", "trace_y",
                    "trace_adjust", "mask_on", "mask_invert", "mask_panel", "mask_strip_open",
                    "trace_panel", "trace_side", "trace_strip_open", "trace_show",
-                   "taps", "input_mode"):
+                   "taps", "input_mode", "kb_top"):
             self.sync_companion()
         if key in ("mask_contrast", "mask_invert"):
             self.push_mask()
@@ -1759,8 +1786,9 @@ class Engine:
         elif name == "keytap":  # any other key on the keyboard screen (held modifiers stay held)
             self.kb_seen[arg] = [time.time(), False]
             self.swipe_space = False  # a tapped key: the next swiped word follows it directly
+            custom = clean_kb_top(self.cfg.get("kb_top")).get(arg)   # an F-key replaced by a shortcut
             try:
-                self.keys.combo(arg)
+                self.keys.combo(custom["keys"] if custom else arg)
             except ValueError:
                 pass
             return
@@ -2349,6 +2377,7 @@ class Engine:
         self.refresh_mapper()  # the panel's share of the tablet depends on mode and rotation
         c.send(f"rot {self.companion_rotation()}")
         c.send(f"imode {self.cfg.get('input_mode', 'tablet')} {int(bool(self.cfg.get('kb_turn')))} {int(bool(self.cfg.get('kb_highlight')))}")
+        c.send("kbtop " + json.dumps(kb_top_labels(self.cfg.get("kb_top"))))
         shown = self.panel_shown()
         if self.model.panel_cols != 2:  # sent only then, so the other models' tablet screen is as before
             c.send(f"cols {self.model.panel_cols}")

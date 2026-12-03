@@ -371,6 +371,10 @@ Window {
     function say(s) { toast = s; toastTimer.restart() }
 
     function command(line) {
+        if (line.indexOf("kbtop ") === 0) {  // the hybrid top row's F-keys replaced by shortcuts: 12 titles, "" = the F-key
+            try { kbTopCustom = JSON.parse(line.substring(6)) } catch (e) { console.warn("LOG:bad kbtop line: " + e) }
+            return
+        }
         if (line.indexOf("buttons ") === 0) {
             try { buttons = JSON.parse(line.substring(8)); latched = ({}) }
             catch (e) { console.warn("LOG:bad buttons line: " + e) }
@@ -487,6 +491,12 @@ Window {
     // swipe typing: after a swiped word the top row shows the suggestions (the typed one first, black);
     // a tap on another replaces the word. Any key, or 5 s, brings the F-keys back.
     property var swipeCands: []
+    property var kbTopCustom: []
+    function kbTopText(n) {  // the label of a top-row key: a custom title for F1-F12, else the key's own
+        var m = /^f(\d+)$/.exec(n), c = m ? kbTopCustom[parseInt(m[1]) - 1] : ""
+        if (c) return c
+        return kbTopLabel[n] !== undefined ? kbTopLabel[n] : n.toUpperCase()
+    }
     function kbRow() { return swipeCands.length ? swipeCands : kbTop }
     function swipeDone() { if (swipeCands.length) swipeCands = [] }
     Timer { id: swipeCandTimer; interval: 5000; onTriggered: win.swipeDone() }
@@ -1723,7 +1733,7 @@ Window {
                     x: win.kbM + index * cw + 5; y: win.kb.rowY + 5; width: cw - 10; height: win.kbRowH - 10; radius: 14
                     color: on ? "black" : "white"; border.color: "black"; border.width: 3; antialiasing: false
                     Text { visible: !parent.rot; anchors.centerIn: parent; width: parent.width - 12; horizontalAlignment: Text.AlignHCenter
-                           elide: Text.ElideRight; text: parent.cand ? modelData : win.kbTopLabel[modelData] !== undefined ? win.kbTopLabel[modelData] : modelData.toUpperCase(); font.pixelSize: parent.cand ? 44 : parent.cw < 100 ? 25 : parent.cw < 120 ? 28 : 34; color: parent.on ? "white" : "black" }
+                           elide: Text.ElideRight; text: parent.cand ? modelData : win.kbTopText(modelData); font.pixelSize: parent.cand ? 44 : parent.cw < 100 ? 25 : parent.cw < 120 ? 28 : 34; color: parent.on ? "white" : "black" }
                     Canvas {  // rotate
                         visible: parent.rot; anchors.fill: parent
                         onPaint: win.drawRotateIcon(getContext("2d"), width / 2, height / 2, 64)

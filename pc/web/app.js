@@ -526,7 +526,9 @@ const Hybrid = {
       }
     });
     const rowY = land ? M : ky - this.ROW_H, cw = (W - 2 * M) / this.TOP.length;
-    this.TOP.forEach((n, i) => out.push({ x: M + i * cw, y: rowY, w: cw, h: this.ROW_H, t: this.TOP_LABEL[n] || n.toUpperCase(), n, k: "top" }));
+    const custom = S.cfg.kb_top || {};
+    this.TOP.forEach((n, i) => out.push({ x: M + i * cw, y: rowY, w: cw, h: this.ROW_H,
+      t: custom[n] ? (custom[n].t || custom[n].keys) : this.TOP_LABEL[n] || n.toUpperCase(), n, k: "top" }));
     this.BAR.forEach((n, i) => out.push({ x: i * this.TAB, y: H - this.TAB, w: this.TAB, h: this.TAB, t: this.BAR_LABEL[n], n, k: "bar" }));
     out.push({ x: W - 2 * this.TAB, y: H - this.TAB, w: this.TAB, h: this.TAB, t: S.cfg.kb_highlight ? "■" : "A", n: "hilite", k: "bar" });
     out.push({ x: W - this.TAB, y: H - this.TAB, w: this.TAB, h: this.TAB, t: "⌨", n: "mode", k: "bar" });
@@ -1513,6 +1515,51 @@ const Panel = {
     if (sig !== this.sig) { this.sig = sig; this.draw(); }
     if (!this.recording && document.activeElement !== $("#peName") && document.activeElement !== $("#peKeys")) this.fill();
     this.renderTaps();
+    this.renderTop();
+  },
+
+  // ---- the hybrid top row: F1-F12, each replaceable by a shortcut (cfg kb_top)
+  renderTop() {
+    const box = $("#topList");
+    if (!box || !S.cfg || box.contains(document.activeElement) || this.recTop) return;
+    const top = S.cfg.kb_top || {}, sig = JSON.stringify(top);
+    if (box.dataset.sig === sig) return;
+    box.dataset.sig = sig;
+    box.innerHTML = Array.from({ length: 12 }, (_, i) => {
+      const slot = "f" + (i + 1), t = top[slot] || { t: "", keys: "" };
+      return `<div class="tap" data-slot="${slot}">
+        <div class="tap-name">F${i + 1}</div>
+        <input class="input" data-f="t" maxlength="10" placeholder="title" value="${esc(t.t)}">
+        <input class="input mono" data-f="keys" placeholder="F${i + 1}" value="${esc(t.keys)}">
+        <button class="btn blue" data-rec>Record</button></div>`;
+    }).join("");
+    for (const row of $$(".tap", box)) {
+      const slot = row.dataset.slot;
+      for (const inp of $$("input", row)) inp.onchange = () => {
+        const t = { ...((S.cfg.kb_top || {})[slot] || { t: "", keys: "" }) };
+        if (inp.dataset.f === "keys" && inp.value.trim()) {
+          const v = this.valid(inp.value);
+          if (!v.ok) { toast(v.why); inp.value = t.keys; return; }
+          t.keys = v.spec;
+        } else t[inp.dataset.f] = inp.value.trim();
+        this.setTop(slot, t);
+      };
+      $("[data-rec]", row).onclick = e => {
+        if (this.recTop === slot) { this.record(false); return; }
+        if (this.recording) this.record(false);
+        this.recTop = slot;
+        this.record(true);
+        e.target.textContent = "Press keys…";
+        e.target.classList.add("rec");
+      };
+    }
+  },
+  setTop(slot, t) {
+    const top = { ...(S.cfg.kb_top || {}) };
+    if (t.keys) top[slot] = t; else delete top[slot];
+    S.cfg.kb_top = top;
+    $("#topList").dataset.sig = "";
+    setKey("kb_top", top).then(refresh);
   },
 
   // ---- tap gestures
@@ -1819,7 +1866,7 @@ const Panel = {
   record(on) {
     this.recording = on;
     this.mods = [];
-    const own = on && !this.recTap && !this.recRot;
+    const own = on && !this.recTap && !this.recRot && !this.recTop;
     $("#peRecord").textContent = own ? "Cancel" : "Record";
     $("#peRecord").classList.toggle("rec", own);
     if (own) this.hint("Press the keys now. Esc cancels.");
@@ -1828,6 +1875,7 @@ const Panel = {
       if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
       for (const b of $$("[data-rec], #rotRecord")) { b.textContent = "Record"; b.classList.remove("rec"); }
       if (this.recTap) { this.recTap = null; $("#tapList").dataset.sig = ""; this.renderTaps(); }
+      if (this.recTop) { this.recTop = null; $("#topList").dataset.sig = ""; this.renderTop(); }
       this.recRot = false;
       this.fill(true);
     }
@@ -1848,10 +1896,10 @@ const Panel = {
     // Esc alone cancels; with a modifier held (Ctrl+Esc ...) it is recorded
     if (e.type === "keydown" && e.code === "Escape" && !this.mods.length) { this.record(false); return; }
     if (e.type === "keydown") {
-      if (!n) { this.hint(`That key (${e.code}) can't be sent yet.`, true); if (this.recTap || this.recRot) toast(`That key (${e.code}) can't be sent yet.`); return; }
+      if (!n) { this.hint(`That key (${e.code}) can't be sent yet.`, true); if (this.recTap || this.recRot || this.recTop) toast(`That key (${e.code}) can't be sent yet.`); return; }
       if (["ctrl", "shift", "alt", "win"].includes(n)) {
         if (!this.mods.includes(n)) this.mods.push(n);
-        if (!this.recTap && !this.recRot) this.hint(this.label(this.mods.join("+")) + " +");
+        if (!this.recTap && !this.recRot && !this.recTop) this.hint(this.label(this.mods.join("+")) + " +");
         return;
       }
       this.finish([...this.order(this.mods), n].join("+"));
@@ -1866,6 +1914,13 @@ const Panel = {
       S.cfg.rotate_keys = spec;
       $("#rotKeys").value = spec;
       setKey("rotate_keys", spec).then(refresh);
+      return;
+    }
+    if (this.recTop) {
+      const slot = this.recTop, t = { ...((S.cfg.kb_top || {})[slot] || { t: "" }), keys: spec };
+      if (!t.t) t.t = this.label(spec).slice(0, 10);
+      this.record(false);
+      this.setTop(slot, t);
       return;
     }
     if (this.recTap) {
