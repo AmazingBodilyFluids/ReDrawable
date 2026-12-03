@@ -530,13 +530,14 @@ const Hybrid = {
     const custom = S.cfg.kb_top || {};
     this.TOP.forEach((n, i) => out.push({ x: M + i * cw, y: rowY, w: cw, h: this.ROW_H,
       t: custom[n] ? (custom[n].t || custom[n].keys) : this.TOP_LABEL[n] || n.toUpperCase(), n, k: "top" }));
-    this.BAR.forEach((n, i) => out.push({ x: i * this.TAB, y: H - this.TAB, w: this.TAB, h: this.TAB, t: this.BAR_LABEL[n], n, k: "bar" }));
+    const my = (land ? H : rowY - M) - this.TAB * this.BAR.length;   // the media column, left edge
+    this.BAR.forEach((n, i) => out.push({ x: 0, y: my + i * this.TAB, w: this.TAB, h: this.TAB, t: this.BAR_LABEL[n], n, k: "bar" }));
     out.push({ x: W - 2 * this.TAB, y: H - this.TAB, w: this.TAB, h: this.TAB, t: S.cfg.kb_highlight ? "■" : "A", n: "hilite", k: "bar" });
     out.push({ x: W - this.TAB, y: H - this.TAB, w: this.TAB, h: this.TAB, t: "⌨", n: "mode", k: "bar" });
     out.push({ x: W - 3 * this.TAB, y: H - this.TAB, w: this.TAB, h: this.TAB, t: S.cfg.swipe_type === false ? "~̸" : "~", n: "swipe", k: "bar" });
     let pad;
     if (land) { const py = ky + 5 * rh + M, pw = Math.min(W * 0.5, 1100); pad = { x: (W - pw) / 2, y: py, w: pw, h: H - M - py }; }
-    else pad = { x: M, y: M, w: W - 2 * M, h: rowY - 2 * M };
+    else pad = { x: this.TAB, y: M, w: W - this.TAB - M, h: rowY - 2 * M };
     out.push(Object.assign(pad, { t: "", n: "pad", k: "pad" }));
     return { W, H, boxes: out };
   },

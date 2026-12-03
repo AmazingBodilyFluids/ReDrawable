@@ -474,11 +474,16 @@ Window {
     property bool kbSwipe: true            // swipe typing on (the toggle left of the highlight one)
     property var kbDown: ({})              // key index or "t" + top-row index -> fingers on it (for kbHi)
     function kbBarAt(p) {  // the bottom-corner button under p: a media key name, "hilite", or ""
-        if (!imodeOn || p.y < fh - tabS || p.y >= fh) return ""
-        if (p.x >= 0 && p.x < tabS * kbBar.length) return kbBar[Math.floor(p.x / tabS)]
+        if (!imodeOn) return ""
+        var my = kbMediaY()   // the media keys: a column on the left edge (Ted), top to bottom
+        if (p.x >= 0 && p.x < tabS && p.y >= my && p.y < my + tabS * kbBar.length) return kbBar[Math.floor((p.y - my) / tabS)]
+        if (p.y < fh - tabS || p.y >= fh) return ""
         if (p.x >= fw - 2 * tabS && p.x < fw - tabS) return "hilite"
         if (p.x >= fw - 3 * tabS && p.x < fw - 2 * tabS) return "swipe"
         return ""
+    }
+    function kbMediaY() {  // top of the media column: landscape down to the bottom edge, upright down to the pad's foot
+        return (fw > fh ? fh : kb.rowY - kbM) - tabS * kbBar.length
     }
     function kbDownAdd(key, d) {
         var m = Object.assign({}, kbDown), n = (m[key] || 0) + d   // a new object, so the bindings see the change
@@ -546,7 +551,7 @@ Window {
         if (land) { var py = ky + 5 * rh + M, pw = Math.min(W * 0.5, 1100); pad = {x: (W - pw) / 2, y: py, w: pw, h: H - M - py} }
         else {  // upright (Ted): the top row sits on the keys, the pad takes everything above
             rowY = ky - kbRowH
-            pad = {x: M, y: M, w: W - 2 * M, h: rowY - 2 * M}
+            pad = {x: tabS, y: M, w: W - tabS - M, h: rowY - 2 * M}   // the media column keeps the left edge
         }
         return {keys: keys, pad: pad, rowY: rowY, kx: M, ky: ky, u: u, rh: rh}
     }
@@ -1803,7 +1808,8 @@ Window {
                 property string n: modelData
                 property bool hi: n === "swipe" ? win.kbSwipe : win.kbHi
                 onHiChanged: requestPaint()
-                x: n === "hilite" ? win.fw - 2 * win.tabS : n === "swipe" ? win.fw - 3 * win.tabS : index * win.tabS; y: win.fh - win.tabS
+                x: n === "hilite" ? win.fw - 2 * win.tabS : n === "swipe" ? win.fw - 3 * win.tabS : 0
+                y: index < win.kbBar.length ? win.kbMediaY() + index * win.tabS : win.fh - win.tabS
                 width: win.tabS; height: win.tabS
                 onPaint: win.drawBarIcon(getContext("2d"), n, width / 2, height / 2, hi)
             }
