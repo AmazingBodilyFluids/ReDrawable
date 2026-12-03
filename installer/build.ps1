@@ -127,6 +127,7 @@ Get-ChildItem (Join-Path $Repo "pc") -Filter *.py |
     ForEach-Object { Copy-Item $_.FullName $pcOut }
 Copy-Item (Join-Path $Repo "pc\requirements.txt") $pcOut
 Copy-Item (Join-Path $Repo "pc\web") $pcOut -Recurse
+Copy-Item (Join-Path $Repo "pc\swipe") $pcOut -Recurse   # swipe typing word list and its licences
 Copy-Item (Join-Path $Repo "pc\icons") $pcOut -Recurse
 # Linux binaries and a shell script for the tablet: Copy-Item keeps the bytes (and run.sh's LF).
 # One pen helper per CPU (64-bit Paper Pro, 32-bit rM1 / rM2) and one tablet-screen app per model.

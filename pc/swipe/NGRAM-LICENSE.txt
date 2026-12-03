@@ -1,0 +1,14 @@
+Word counts in words-en.txt (third column)
+
+Source: Google Books Ngram Viewer, English 1-grams, version 3 (2020-02-17),
+https://storage.googleapis.com/books/ngrams/books/20200217/eng/eng-1-ngrams_exports.html
+"This compilation is licensed under a Creative Commons Attribution 3.0 Unported License."
+
+Counts as summed case-insensitively and filtered against dictionaries by hackerb9/gwordlist
+(frequency-alpha-alldicts.txt, https://github.com/hackerb9/gwordlist), whose data is released
+under the same licence: Creative Commons Attribution 3.0.
+
+Licence: https://creativecommons.org/licenses/by/3.0/
+
+Changes made for ReDrawable: only the counts of words in the SCOWL list (see SCOWL-LICENSE.txt)
+were kept, joined to that list as a third column; words missing from the source get 0.

@@ -15,6 +15,7 @@ import core
 import penmask
 import rmtablet as rt
 import keys
+import swipetype
 
 
 class KeyNames(unittest.TestCase):
@@ -561,6 +562,41 @@ class TraceMask(Profiles):
         self.assertTrue(png.startswith(b"\x89PNG\r\n\x1a\n"))
         raw = zlib.decompress(png[png.index(b"IDAT") + 4:png.index(b"IEND") - 8])
         self.assertEqual(raw[:9], bytes([0, 0, 0, 0, 1, 0, 2, 0, 3]))
+
+
+class SwipeTyping(unittest.TestCase):
+    """A finger swiped across the hybrid keyboard's letters: the PC types the likeliest word."""
+
+    def engine(self):
+        e = InputModes.engine(InputModes(), input_mode="hybrid")
+        e.companion.send = lambda line: e.lines.append(line)
+        e.lines = []
+        return e
+
+    @staticmethod
+    def path(word):
+        return ["%.2f,%.2f" % k for k in swipetype.word_path(word)]
+
+    def typed(self, e):
+        return [vk for vk, up in e.sent if not up]
+
+    def test_word_spaces_and_pick(self):
+        e = self.engine()
+        e.tablet_action("swipe 0 " + " ".join(self.path("hello")))
+        self.assertEqual(self.typed(e), [ord(c) for c in "HELO"[:2]] + [ord("L")] * 2 + [ord("O")])
+        self.assertTrue(e.lines[-1].startswith("swipecands hello "))
+        e.sent.clear()
+        e.tablet_action("swipe 1 " + " ".join(self.path("world")))   # Shift: capital, and a space first
+        self.assertEqual(self.typed(e), [0x20, 0x10, ord("W"), ord("O"), ord("R"), ord("L"), ord("D")])
+        alt = e.lines[-1].split()[2]
+        e.sent.clear()
+        e.tablet_action("swipepick 1")                                  # the second suggestion replaces it
+        self.assertEqual(self.typed(e)[:5], [0x08] * 5)
+        self.assertIn(alt.lower(), e.cfg["swipe_words"])
+        e.sent.clear()
+        e.tablet_action("keytap .")                                     # a tapped key: no space before the next
+        e.tablet_action("swipe 0 " + " ".join(self.path("good")))
+        self.assertNotEqual(self.typed(e)[1], 0x20)
 
 
 class InputModes(unittest.TestCase):

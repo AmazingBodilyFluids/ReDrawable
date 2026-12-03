@@ -66,7 +66,8 @@ DEFAULTS = {
     "input_mode": "tablet",        # the tablet's mode tab: tablet (pen tablet) | hybrid (keyboard + touchpad, pen everywhere)
     "kb_turn": False,              # the hybrid screen turned a quarter against the tablet screen (upright)
     "pad_scroll": "up" if sys.platform.startswith("linux") else "down",  # hybrid / touchpad: swipe up scrolls up | down
-    "kb_highlight": False,         # hybrid keys turn black while pressed (the toggle by the mode tab)
+    "kb_highlight": False,
+    "swipe_words": [],             # swipe typing: words the user picked from the suggestions (learned)         # hybrid keys turn black while pressed (the toggle by the mode tab)
     "pressure_smooth": 0.0,  # 0 = off; up to 1 = strongest (rt.PressureSmoother)  # touchpad finger mode: cursor pixels per screen pixel of finger travel
     "panel_buttons": None,  # filled from DEFAULT_BUTTONS below; always the active profile's buttons
     "panel_buttons_right": None,  # the same for the right-hand panel (DEFAULT_BUTTONS_RIGHT)
@@ -1746,8 +1747,15 @@ class Engine:
             except ValueError:
                 return
             return
+        elif name == "swipe":  # a finger swiped across the letters: the path in key units
+            self.on_swipe(parts[1] == "1", parts[2:])
+            return
+        elif name == "swipepick" and arg.isdigit():  # a suggestion tapped: it replaces the word just typed
+            self.on_swipe_pick(int(arg))
+            return
         elif name == "keytap":  # any other key on the keyboard screen (held modifiers stay held)
             self.kb_seen[arg] = [time.time(), False]
+            self.swipe_space = False  # a tapped key: the next swiped word follows it directly
             try:
                 self.keys.combo(arg)
             except ValueError:
@@ -2520,6 +2528,61 @@ class Engine:
                 return
         if self.touch_out:
             self.touch_out.update({cid: self.mapper.frac_to_screen(p, q) for cid, p, q in pts} if live else {})
+
+    # ------------------------------------------------------------------ swipe typing (hybrid keyboard)
+
+    def swipe_decoder(self):
+        d = getattr(self, "_swipe", None)
+        if d is None:
+            import swipetype
+            d = self._swipe = swipetype.decoder()
+            for w in self.cfg.get("swipe_words") or []:
+                d.learn(w)
+        return d
+
+    def type_word(self, word, cap=False):
+        for i, ch in enumerate(word):
+            k = ch.lower()
+            try:
+                self.keys.combo(("shift+" + k) if ch.isupper() or (cap and i == 0) else k)
+            except ValueError:
+                pass
+
+    def on_swipe(self, cap, pts):
+        try:
+            path = [tuple(float(v) for v in p.split(",")) for p in pts]
+        except ValueError:
+            return
+        cands = self.swipe_decoder().decode(path, n=4) if len(path) >= 2 else []
+        if not cands:
+            self.companion.send("swipecands")
+            return
+        if "shift" in self.keys.held:  # Shift (held or locked on the tablet) capitalises the word only
+            self.keys.up("shift", mask=False)
+            cap = True
+        if getattr(self, "swipe_space", False):  # swiped words in a row get a space between them
+            self.keys.combo("space")
+        self.type_word(cands[0], cap)
+        self.swipe_last = {"cands": cands, "typed": cands[0], "cap": cap}
+        self.swipe_space = True
+        self.companion.send("swipecands " + " ".join(cands))
+
+    def on_swipe_pick(self, i):
+        last = getattr(self, "swipe_last", None)
+        if not last or not 0 <= i < len(last["cands"]):
+            return
+        word = last["cands"][i]
+        if word != last["typed"]:
+            for _ in last["typed"]:
+                self.keys.combo("backspace")
+            self.type_word(word, last["cap"])
+            last["typed"] = word
+        self.swipe_decoder().learn(word)
+        with self.lock:
+            learned = [w for w in (self.cfg.get("swipe_words") or []) if w != word.lower()]
+            self.cfg["swipe_words"] = (learned + [word.lower()])[-2000:]
+            self.save()
+        self.swipe_space = True
 
     def on_touchpad(self, live, pts):
         if self.touchpad is None:

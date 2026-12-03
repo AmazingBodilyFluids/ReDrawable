@@ -426,6 +426,7 @@ Window {
             }
         } else if (c === "light") lightPct = parseInt(a[0])
         else if (c === "unlatch") latched = ({})
+        else if (c === "swipecands") { swipeCands = a.filter(function (w) { return w !== "" }).slice(0, 4); if (swipeCands.length) swipeCandTimer.restart() }
         else if (c === "imode") { imode = a[0] === "hybrid" ? "hybrid" : "tablet"; kbTurn = a[1] === "1"; kbHi = a[2] === "1" }
     }
 
@@ -483,7 +484,15 @@ Window {
     readonly property var kbTop: ["esc", "f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "f11", "f12",
                                   "printscreen", "insert", "delete", "rotate"]
     readonly property var kbTopLabel: ({esc: "Esc", printscreen: "PrtSc", insert: "Ins", "delete": "Del", rotate: ""})
-    function kbRow() { return kbTop }
+    // swipe typing: after a swiped word the top row shows the suggestions (the typed one first, black);
+    // a tap on another replaces the word. Any key, or 5 s, brings the F-keys back.
+    property var swipeCands: []
+    function kbRow() { return swipeCands.length ? swipeCands : kbTop }
+    function swipeDone() { if (swipeCands.length) swipeCands = [] }
+    Timer { id: swipeCandTimer; interval: 5000; onTriggered: win.swipeDone() }
+    function kbUnits(p) {  // view pixels -> key units: x in key widths from the keys' left edge, y in rows from the top
+        return [((p.x - kb.kx) / kb.u).toFixed(2), ((p.y - kb.ky) / kb.rh).toFixed(2)].join(",")
+    }
     readonly property var kbRows: [
         [["`", "`", 1, "~"], ["1", "1", 1, "!"], ["2", "2", 1, "@"], ["3", "3", 1, "#"], ["4", "4", 1, "$"], ["5", "5", 1, "%"],
          ["6", "6", 1, "^"], ["7", "7", 1, "&"], ["8", "8", 1, "*"], ["9", "9", 1, "("], ["0", "0", 1, ")"], ["-", "-", 1, "_"],
@@ -504,7 +513,7 @@ Window {
     property var kb: kbLayout(fw, fh, imode)
     function kbLayout(W, H, im) {
         var M = kbM, top = kbRowY + kbRowH + M, keys = [], pad
-        if (im !== "hybrid") return {keys: [], pad: null, rowY: kbRowY}
+        if (im !== "hybrid") return {keys: [], pad: null, rowY: kbRowY, kx: 0, ky: 0, u: 1, rh: 1}
         var kw = W - 2 * M, u = kw / 15, land = W > H
         var rh = land ? u : Math.round(u * 1.1)
         // landscape: the top row at the top edge and the keys right under it (Ted: no gap);
@@ -527,7 +536,7 @@ Window {
             rowY = ky - kbRowH
             pad = {x: M, y: M, w: W - 2 * M, h: rowY - 2 * M}
         }
-        return {keys: keys, pad: pad, rowY: rowY}
+        return {keys: keys, pad: pad, rowY: rowY, kx: M, ky: ky, u: u, rh: rh}
     }
     function kbKeyAt(p) {
         var k = kb.keys
@@ -586,6 +595,7 @@ Window {
         }
         var r = kbRowAt(p)
         if (r >= 0) {
+            if (swipeCands.length) { t[id] = {cand: r}; kbTouch = t; return }   // a suggestion: picked on lift
             var rn = kbTop[r]
             if (rn === "rotate") { kbReset(); kbTurn = !kbTurn; act("kbturn " + (kbTurn ? 1 : 0)); return }
             t[id] = {top: rn, r: r}; kbTouch = t   // types when the finger lifts, like the other keys
@@ -594,7 +604,7 @@ Window {
         }
         if (!pen && inPad(p)) { t[id] = {pad: true}; kbTouch = t; var pp = padPts; pp[id] = p; padPts = pp; sendPad(); return }
         var k = kbKeyAt(p)
-        t[id] = {k: k}; kbTouch = t
+        t[id] = {k: k, sx: p.x, sy: p.y}; kbTouch = t
         if (k < 0) return
         kbDownAdd(k, 1)
         var n = kb.keys[k].n
@@ -608,6 +618,15 @@ Window {
     function kbMove(id, p) {
         var g = kbTouch[id]
         if (g && g.pad) { var pp = padPts; pp[id] = p; padPts = pp; sendPad() }
+        // swipe typing: a finger that leaves a letter key by half a key width is spelling a word
+        if (g && g.k !== undefined && g.k >= 0 && g.k < kb.keys.length) {
+            if (!g.path) {
+                if (!/^[a-z']$/.test(kb.keys[g.k].n) || Math.hypot(p.x - g.sx, p.y - g.sy) < kb.u * 0.5) return
+                g.path = [kbUnits(Qt.point(g.sx, g.sy))]
+                kbDownAdd(g.k, -1)
+            }
+            if (g.path.length < 400) g.path.push(kbUnits(p))
+        }
     }
     function kbRelease(id, p) {
         var t = kbTouch, g = t[id]
@@ -623,6 +642,23 @@ Window {
             }
             return
         }
+        if (g.cand !== undefined) {
+            if (g.cand < swipeCands.length && kbRowAt(p) === g.cand) act("swipepick " + g.cand)
+            swipeDone()
+            return
+        }
+        if (g.path) {  // the swipe ends: the PC guesses the word, types it, and sends back the suggestions
+            kbMove(id, p)
+            var step = Math.max(1, Math.ceil(g.path.length / 80)), out = []
+            for (var i = 0; i < g.path.length; i += step) out.push(g.path[i])
+            if (out[out.length - 1] !== g.path[g.path.length - 1]) out.push(g.path[g.path.length - 1])
+            act("swipe " + (kbModOn("shift") ? 1 : 0) + " " + out.join(" "))
+            var l = kbLocked, any = false   // a locked Shift was for this word only
+            for (var lm in l) { if (!kbHeld[lm]) act("key " + lm + " 0"); any = true }
+            if (any) kbLocked = ({})
+            return
+        }
+        swipeDone()
         if (g.top !== undefined) {
             kbDownAdd("t" + g.r, -1)
             if (p.y > kb.rowY - 30 && p.y < kb.rowY + kbRowH + 30) act("keytap " + g.top)
@@ -1681,12 +1717,13 @@ Window {
                 model: win.imodeOn ? win.kbRow() : []
                 Rectangle {
                     property real cw: (win.fw - 2 * win.kbM) / Math.max(1, win.kbRow().length)
-                    property bool rot: modelData === "rotate"
-                    property bool on: win.kbHi && !rot && !!win.kbDown["t" + index]
+                    property bool rot: !cand && modelData === "rotate"
+                    property bool cand: win.swipeCands.length > 0
+                    property bool on: cand ? index === 0 : win.kbHi && !rot && !!win.kbDown["t" + index]
                     x: win.kbM + index * cw + 5; y: win.kb.rowY + 5; width: cw - 10; height: win.kbRowH - 10; radius: 14
                     color: on ? "black" : "white"; border.color: "black"; border.width: 3; antialiasing: false
                     Text { visible: !parent.rot; anchors.centerIn: parent; width: parent.width - 12; horizontalAlignment: Text.AlignHCenter
-                           elide: Text.ElideRight; text: win.kbTopLabel[modelData] !== undefined ? win.kbTopLabel[modelData] : modelData.toUpperCase(); font.pixelSize: parent.cw < 100 ? 25 : parent.cw < 120 ? 28 : 34; color: parent.on ? "white" : "black" }
+                           elide: Text.ElideRight; text: parent.cand ? modelData : win.kbTopLabel[modelData] !== undefined ? win.kbTopLabel[modelData] : modelData.toUpperCase(); font.pixelSize: parent.cand ? 44 : parent.cw < 100 ? 25 : parent.cw < 120 ? 28 : 34; color: parent.on ? "white" : "black" }
                     Canvas {  // rotate
                         visible: parent.rot; anchors.fill: parent
                         onPaint: win.drawRotateIcon(getContext("2d"), width / 2, height / 2, 64)
