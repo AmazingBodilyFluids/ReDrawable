@@ -599,6 +599,10 @@ class InputModes(unittest.TestCase):
         e.tablet_action("keytap capslock")
         e.tablet_action("keytap nosuchkey")
         self.assertEqual(e.sent, [(0x14, False), (0x14, True)])
+        e.sent.clear()
+        for k in ("f1", "f12", "printscreen", "insert", "delete"):   # the top row
+            e.tablet_action("keytap " + k)
+        self.assertEqual([vk for vk, up in e.sent if not up], [0x70, 0x7B, 0x2C, 0x2D, 0x2E])
 
     def test_pen_is_a_pen_all_over_the_hybrid_screen(self):
         e = self.engine(input_mode="tablet", panel="left")

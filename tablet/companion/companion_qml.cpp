@@ -463,14 +463,11 @@ Window {
         return true
     }
 
-    // the row of shortcut buttons: the left panel's buttons, "none" ones left out
-    function kbRow() {
-        var out = [], max = fw > fh ? 15 : 11
-        for (var i = 0; i < Math.min(16, buttons.length) && out.length < max; i++)
-            if (buttons[i] && buttons[i].kind !== "none") out.push(i)
-        out.push(-2)   // the rotate button
-        return out
-    }
+    // the top row (Ted): F1-F12, Print Screen, Insert, Delete, then the rotate button
+    readonly property var kbTop: ["f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "f11", "f12",
+                                  "printscreen", "insert", "delete", "rotate"]
+    readonly property var kbTopLabel: ({printscreen: "PrtSc", insert: "Ins", "delete": "Del", rotate: ""})
+    function kbRow() { return kbTop }
     readonly property var kbRows: [
         [["`", "`", 1, "~"], ["1", "1", 1, "!"], ["2", "2", 1, "@"], ["3", "3", 1, "#"], ["4", "4", 1, "$"], ["5", "5", 1, "%"],
          ["6", "6", 1, "^"], ["7", "7", 1, "&"], ["8", "8", 1, "*"], ["9", "9", 1, "("], ["0", "0", 1, ")"], ["-", "-", 1, "_"],
@@ -516,7 +513,7 @@ Window {
             if (p.x >= k[i].x && p.x < k[i].x + k[i].w && p.y >= k[i].y && p.y < k[i].y + k[i].h) return i
         return -1
     }
-    function kbRowAt(p) {  // index into kbRow() of the shortcut button under p, or -1
+    function kbRowAt(p) {  // index into kbRow() of the top-row key under p, or -1
         if (p.y < kbRowY || p.y >= kbRowY + kbRowH) return -1
         var row = kbRow(), cw = (fw - 2 * kbM) / Math.max(1, row.length)
         var i = Math.floor((p.x - kbM) / cw)
@@ -558,10 +555,9 @@ Window {
         }
         var r = kbRowAt(p)
         if (r >= 0) {
-            var bi = kbRow()[r]
-            t[id] = {b: bi}; kbTouch = t
-            if (bi === -2) { kbReset(); kbTurn = !kbTurn; act("kbturn " + (kbTurn ? 1 : 0)) }
-            else pressBtn(bi)
+            var rn = kbTop[r]
+            if (rn === "rotate") { kbReset(); kbTurn = !kbTurn; act("kbturn " + (kbTurn ? 1 : 0)); return }
+            t[id] = {top: rn}; kbTouch = t   // types when the finger lifts, like the other keys
             return
         }
         if (!pen && inPad(p)) { t[id] = {pad: true}; kbTouch = t; var pp = padPts; pp[id] = p; padPts = pp; sendPad(); return }
@@ -585,7 +581,7 @@ Window {
         delete t[id]; kbTouch = t
         if (!g) return
         if (g.palm) { if (padPalms > 0 && inPad(p)) { padPalms--; sendPad() } return }
-        if (g.b !== undefined) { if (g.b >= 0) releaseBtn(g.b, false); return }
+        if (g.top !== undefined) { if (p.y > kbRowY - 30 && p.y < kbRowY + kbRowH + 30) act("keytap " + g.top); return }
         if (g.pad) { var pp = padPts; delete pp[id]; padPts = pp; sendPad(); return }
         if (g.k === undefined || g.k < 0 || g.k >= kb.keys.length) return   // the mode tab, or nothing under it
         var key = kb.keys[g.k], n = key.n
@@ -1614,15 +1610,13 @@ Window {
             Repeater {  // the shortcut row
                 model: win.imodeOn ? win.kbRow() : []
                 Rectangle {
-                    property var b: modelData >= 0 ? win.buttons[modelData] : ({t: "", kind: "rotate"})
                     property real cw: (win.fw - 2 * win.kbM) / Math.max(1, win.kbRow().length)
-                    property bool rot: modelData === -2
-                    property bool on: !rot && (b.kind === "hold" && !!win.latched[modelData]) || (b.kind === "pen" && win.penOut)
-                                      || (b.kind === "snap" && win.snapOn)
+                    property bool rot: modelData === "rotate"
+                    property bool on: false
                     x: win.kbM + index * cw + 5; y: win.kbRowY + 5; width: cw - 10; height: win.kbRowH - 10; radius: 14
                     color: on ? "black" : "white"; border.color: "black"; border.width: 3; antialiasing: false
                     Text { visible: !parent.rot; anchors.centerIn: parent; width: parent.width - 12; horizontalAlignment: Text.AlignHCenter
-                           elide: Text.ElideRight; text: parent.rot ? "" : parent.b.t; font.pixelSize: 34; color: parent.on ? "white" : "black" }
+                           elide: Text.ElideRight; text: win.kbTopLabel[modelData] !== undefined ? win.kbTopLabel[modelData] : modelData.toUpperCase(); font.pixelSize: 34; color: parent.on ? "white" : "black" }
                     Canvas {  // rotate
                         visible: parent.rot; anchors.fill: parent
                         onPaint: win.drawRotateIcon(getContext("2d"), width / 2, height / 2, 64)

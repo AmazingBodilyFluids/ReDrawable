@@ -16,7 +16,7 @@ import threading
 
 VK = {"ctrl": 0x11, "shift": 0x10, "alt": 0x12, "win": 0x5B,
       "space": 0x20, "tab": 0x09, "enter": 0x0D, "esc": 0x1B, "backspace": 0x08,
-      "delete": 0x2E, "capslock": 0x14, "insert": 0x2D, "home": 0x24, "end": 0x23, "pageup": 0x21, "pagedown": 0x22,
+      "delete": 0x2E, "capslock": 0x14, "printscreen": 0x2C, "insert": 0x2D, "home": 0x24, "end": 0x23, "pageup": 0x21, "pagedown": 0x22,
       "left": 0x25, "up": 0x26, "right": 0x27, "down": 0x28,
       ";": 0xBA, "=": 0xBB, ",": 0xBC, "-": 0xBD, ".": 0xBE, "/": 0xBF, "`": 0xC0,
       "[": 0xDB, "\\": 0xDC, "]": 0xDD, "'": 0xDE}
@@ -28,7 +28,7 @@ EXTENDED = {"delete", "insert", "home", "end", "pageup", "pagedown", "left", "up
 MODIFIERS = ("ctrl", "shift", "alt", "win")
 KEYUP, EXTKEY = 0x2, 0x1
 LABEL = {"ctrl": "Ctrl", "shift": "Shift", "alt": "Alt", "win": "Win", "space": "Space", "tab": "Tab",
-         "enter": "Enter", "esc": "Esc", "backspace": "Bksp", "capslock": "Caps", "delete": "Del", "insert": "Ins",
+         "enter": "Enter", "esc": "Esc", "backspace": "Bksp", "capslock": "Caps", "printscreen": "PrtSc", "delete": "Del", "insert": "Ins",
          "home": "Home", "end": "End", "pageup": "PgUp", "pagedown": "PgDn", "left": "Left",
          "up": "Up", "right": "Right", "down": "Down"}
 
