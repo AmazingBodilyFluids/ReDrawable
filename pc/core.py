@@ -67,6 +67,7 @@ DEFAULTS = {
     "kb_turn": False,              # the hybrid screen turned a quarter against the tablet screen (upright)
     "pad_scroll": "up" if sys.platform.startswith("linux") else "down",  # hybrid / touchpad: swipe up scrolls up | down
     "kb_highlight": False,
+    "pad_gestures": "mixed",       # touchpad gestures: mixed (3 fingers undo/redo, 4 Windows) | drawing | windows
     "swipe_words": [],             # swipe typing: words the user picked from the suggestions (learned)         # hybrid keys turn black while pressed (the toggle by the mode tab)
     "pressure_smooth": 0.0,  # 0 = off; up to 1 = strongest (rt.PressureSmoother)  # touchpad finger mode: cursor pixels per screen pixel of finger travel
     "panel_buttons": None,  # filled from DEFAULT_BUTTONS below; always the active profile's buttons
@@ -1061,6 +1062,8 @@ class Engine:
                     self.touchpad.mute()
             if key == "touchpad_speed":
                 val = max(0.2, min(3.0, float(val)))
+            if key == "pad_gestures" and val not in ("mixed", "drawing", "windows"):
+                val = "mixed"
             if key == "pad_scroll" and val not in ("up", "down"):
                 val = "down"
             if key == "panel" and val not in PANEL_SIDES:
@@ -2584,16 +2587,29 @@ class Engine:
             self.save()
         self.swipe_space = True
 
-    PAD_SWIPE4 = {"up": "win+tab", "down": "win+d", "left": "alt+tab", "right": "alt+tab"}
+    # Windows' own touchpad swipes: up Task view, down desktop, sideways the last app; in the
+    # Windows set four fingers sideways switch virtual desktops, as on a laptop
+    PAD_SWIPE = {"up": "win+tab", "down": "win+d", "left": "alt+tab", "right": "alt+tab"}
+    PAD_DESKTOP = {"left": "ctrl+win+left", "right": "ctrl+win+right"}
 
     def pad_gesture(self, name):
-        """A touchpad gesture (touchpad.TouchPad): undo / redo / zoom as Tablet mode's gestures,
-        four-finger swipes as Windows' own (Task view, desktop, switch app)."""
-        if name.startswith("swipe4 "):
-            try:
-                self.keys.combo(self.PAD_SWIPE4[name.split()[1]])
-            except (KeyError, ValueError):
-                pass
+        """A touchpad gesture (touchpad.TouchPad), by Panel & gestures > Hybrid > Gestures:
+        mixed = 3 fingers undo / redo, 4 Windows' swipes; drawing = no Windows swipes;
+        windows = 3 fingers Windows' swipes, 4 fingers sideways switch desktops. Pinch zooms in all."""
+        if name.startswith("swipe"):
+            n, d = name[5], name.split()[1]
+            g = self.cfg.get("pad_gestures", "mixed")
+            spec = None
+            if g == "windows":
+                spec = self.PAD_DESKTOP.get(d) if n == "4" else None
+                spec = spec or self.PAD_SWIPE.get(d)
+            elif g == "mixed" and n == "4":
+                spec = self.PAD_SWIPE.get(d)
+            if spec:
+                try:
+                    self.keys.combo(spec)
+                except ValueError:
+                    pass
             return
         self.tablet_action(name)
 
@@ -2607,6 +2623,7 @@ class Engine:
         self.touchpad.speed = float(self.cfg.get("touchpad_speed", 1.0))
         self.touchpad.flip = self.cfg.get("pad_scroll") == "down"
         self.touchpad.gesture = self.pad_gesture
+        self.touchpad.steps3 = self.cfg.get("pad_gestures") != "windows"
         if not live:
             self.touchpad.mute()
             return

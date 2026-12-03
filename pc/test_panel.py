@@ -1148,6 +1148,21 @@ class TouchPadMode(unittest.TestCase):
         p.update(four(500)); p.update(four(300)); p.update(four(100))
         p.update({})
         self.assertEqual(got, ["swipe4 up"])
+        got.clear()
+        p.steps3 = False                                    # the Windows set: three fingers swipe once too
+        p.update(three(500)); p.update(three(300)); p.update(three(100)); p.update({})
+        self.assertEqual(got, ["swipe3 left"])
+
+    def test_gesture_sets(self):
+        e = InputModes.engine(InputModes(), input_mode="hybrid")
+        e.tablet_action = lambda a: e.sent.append(a)
+        for g, want in (("mixed", [0x12, 0x09, "undo"]), ("drawing", ["undo"]), ("windows", [0x11, 0x5B, 0x27])):
+            e.cfg["pad_gestures"] = g
+            e.sent.clear()
+            e.pad_gesture("swipe4 left" if g != "windows" else "swipe4 right")
+            e.pad_gesture("swipe3 left" if g == "windows" else "undo")
+            got = [x if isinstance(x, str) else x[0] for x in e.sent if isinstance(x, str) or not x[1]]
+            self.assertEqual(got[:len(want)], want, g)
 
     def test_scroll_direction_flips(self):  # Panel & gestures > Hybrid > Scrolling: swipe up scrolls down
         p, out = self.pad()

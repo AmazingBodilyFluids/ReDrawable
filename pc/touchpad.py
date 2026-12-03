@@ -30,7 +30,8 @@ class TouchPad:
         self.reset()
         self.last_tap = -1.0
         self.flip = False     # True: swipe up scrolls down (Windows' way); False: swipe up scrolls up
-        self.gesture = lambda name: None   # "zoomin" "zoomout" "undo" "redo" "swipe4 up|down|left|right"
+        self.gesture = lambda name: None   # "zoomin" "zoomout" "undo" "redo" "swipe3|swipe4 up|down|left|right"
+        self.steps3 = True    # three fingers sideways: undo / redo steps (False: one swipe, like four)
 
     def reset(self):
         self.prev = {}        # id -> (x, y) last update
@@ -99,15 +100,15 @@ class TouchPad:
                 self.g[0] += dx
                 self.g[1] += dy
                 gx, gy = self.g
-                if n == 3 and not self.swiped and (self.steps or abs(gx) >= 1.5 * abs(gy)):
+                if n == 3 and self.steps3 and not self.swiped and (self.steps or abs(gx) >= 1.5 * abs(gy)):
                     k = int(gx / STEP_PX)   # left undoes, right redoes; back the other way takes steps back
                     while self.steps > k:
                         self.gesture("undo"); self.steps -= 1
                     while self.steps < k:
                         self.gesture("redo"); self.steps += 1
-                elif n == 4 and not self.swiped and max(abs(gx), abs(gy)) >= SWIPE4_PX:
+                elif (n == 4 or not self.steps3) and not self.swiped and not self.steps and max(abs(gx), abs(gy)) >= SWIPE4_PX:
                     self.swiped = True
-                    self.gesture("swipe4 " + (("right" if gx > 0 else "left") if abs(gx) > abs(gy) else ("down" if gy > 0 else "up")))
+                    self.gesture(f"swipe{n} " + (("right" if gx > 0 else "left") if abs(gx) > abs(gy) else ("down" if gy > 0 else "up")))
         self.prev = dict(contacts)
 
     def mute(self):
