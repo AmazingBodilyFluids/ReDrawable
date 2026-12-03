@@ -587,7 +587,7 @@ Window {
         if (g.palm) { if (padPalms > 0 && inPad(p)) { padPalms--; sendPad() } return }
         if (g.b !== undefined) { if (g.b >= 0) releaseBtn(g.b, false); return }
         if (g.pad) { var pp = padPts; delete pp[id]; padPts = pp; sendPad(); return }
-        if (g.k < 0) return
+        if (g.k === undefined || g.k < 0 || g.k >= kb.keys.length) return   // the mode tab, or nothing under it
         var key = kb.keys[g.k], n = key.n
         if (kbMods.indexOf(n) >= 0) {
             var h = kbHeld, e = h[n]
