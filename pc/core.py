@@ -69,6 +69,7 @@ DEFAULTS = {
     "kb_turn": False,              # the hybrid screen turned a quarter against the tablet screen (upright)
     "pad_scroll": "up" if sys.platform.startswith("linux") else "down",  # hybrid / touchpad: swipe up scrolls up | down
     "kb_highlight": False,
+    "swipe_type": True,            # hybrid keyboard: a finger sliding across the letters types a word
     "kb_top": {},                  # hybrid top row: F-keys replaced by shortcuts (clean_kb_top)
     "pad_gestures": "mixed",       # touchpad gestures: mixed (3 fingers undo/redo, 4 Windows) | drawing | windows
     "swipe_words": [],             # swipe typing: words the user picked from the suggestions (learned)         # hybrid keys turn black while pressed (the toggle by the mode tab)
@@ -1143,7 +1144,7 @@ class Engine:
                    "paper", "paper_mm", "trace_file", "trace_opacity", "trace_scale", "trace_x", "trace_y",
                    "trace_adjust", "mask_on", "mask_invert", "mask_panel", "mask_strip_open",
                    "trace_panel", "trace_side", "trace_strip_open", "trace_show",
-                   "taps", "input_mode", "kb_top"):
+                   "taps", "input_mode", "kb_top", "swipe_type", "kb_highlight"):
             self.sync_companion()
         if key in ("mask_contrast", "mask_invert"):
             self.push_mask()
@@ -1771,6 +1772,12 @@ class Engine:
             with self.lock:
                 self.cfg["kb_highlight"] = arg == "1"
                 self.save()
+            return
+        elif name == "kbswipe":  # the swipe-typing toggle next to it
+            with self.lock:
+                self.cfg["swipe_type"] = arg == "1"
+                self.save()
+            self.changed()
             return
         elif name == "key" and len(parts) == 3:  # the keyboard screen's Shift / Ctrl / Alt / Win: down 1, up 0
             self.kb_seen[arg] = [time.time(), parts[2] == "1"]
@@ -2416,7 +2423,7 @@ class Engine:
             return
         self.refresh_mapper()  # the panel's share of the tablet depends on mode and rotation
         c.send(f"rot {self.companion_rotation()}")
-        c.send(f"imode {self.cfg.get('input_mode', 'tablet')} {int(bool(self.cfg.get('kb_turn')))} {int(bool(self.cfg.get('kb_highlight')))}")
+        c.send(f"imode {self.cfg.get('input_mode', 'tablet')} {int(bool(self.cfg.get('kb_turn')))} {int(bool(self.cfg.get('kb_highlight')))} {int(bool(self.cfg.get('swipe_type', True)))}")
         c.send("kbtop " + json.dumps(kb_top_labels(self.cfg.get("kb_top"))))
         shown = self.panel_shown()
         if self.model.panel_cols != 2:  # sent only then, so the other models' tablet screen is as before
@@ -2621,6 +2628,8 @@ class Engine:
                 pass
 
     def on_swipe(self, cap, pts):
+        if self.cfg.get("swipe_type") is False:
+            return
         try:
             path = [tuple(float(v) for v in p.split(",")) for p in pts]
         except ValueError:

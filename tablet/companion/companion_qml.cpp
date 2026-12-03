@@ -431,7 +431,7 @@ Window {
         } else if (c === "light") lightPct = parseInt(a[0])
         else if (c === "unlatch") latched = ({})
         else if (c === "swipecands") { swipeCands = a.filter(function (w) { return w !== "" }).slice(0, 4); if (swipeCands.length) swipeCandTimer.restart() }
-        else if (c === "imode") { imode = a[0] === "hybrid" ? "hybrid" : "tablet"; kbTurn = a[1] === "1"; kbHi = a[2] === "1" }
+        else if (c === "imode") { imode = a[0] === "hybrid" ? "hybrid" : "tablet"; kbTurn = a[1] === "1"; kbHi = a[2] === "1"; kbSwipe = a[3] !== "0" }
     }
 
     // ------------------------------------------------ input modes: the mode tab (bottom right)
@@ -471,11 +471,13 @@ Window {
     // the bottom corners in hybrid (Ted): media keys bottom left; the key-highlight toggle left of the mode tab
     readonly property var kbBar: ["volumeup", "volumedown", "volumemute", "playpause"]
     property bool kbHi: false              // pressed keys turn black while held
+    property bool kbSwipe: true            // swipe typing on (the toggle left of the highlight one)
     property var kbDown: ({})              // key index or "t" + top-row index -> fingers on it (for kbHi)
     function kbBarAt(p) {  // the bottom-corner button under p: a media key name, "hilite", or ""
         if (!imodeOn || p.y < fh - tabS || p.y >= fh) return ""
         if (p.x >= 0 && p.x < tabS * kbBar.length) return kbBar[Math.floor(p.x / tabS)]
         if (p.x >= fw - 2 * tabS && p.x < fw - tabS) return "hilite"
+        if (p.x >= fw - 3 * tabS && p.x < fw - 2 * tabS) return "swipe"
         return ""
     }
     function kbDownAdd(key, d) {
@@ -631,7 +633,7 @@ Window {
         // swipe typing: a finger that leaves a letter key by half a key width is spelling a word
         if (g && g.k !== undefined && g.k >= 0 && g.k < kb.keys.length) {
             if (!g.path) {
-                if (!/^[a-z']$/.test(kb.keys[g.k].n) || Math.hypot(p.x - g.sx, p.y - g.sy) < kb.u * 0.5) return
+                if (!kbSwipe || !/^[a-z']$/.test(kb.keys[g.k].n) || Math.hypot(p.x - g.sx, p.y - g.sy) < kb.u * 0.5) return
                 g.path = [kbUnits(Qt.point(g.sx, g.sy))]
                 kbDownAdd(g.k, -1)
             }
@@ -648,6 +650,7 @@ Window {
             if (g.bar === "volumeup" || g.bar === "volumedown") return   // already stepped while down
             if (kbBarAt(p) === g.bar) {
                 if (g.bar === "hilite") { kbHi = !kbHi; act("kbhl " + (kbHi ? 1 : 0)) }
+                else if (g.bar === "swipe") { kbSwipe = !kbSwipe; act("kbswipe " + (kbSwipe ? 1 : 0)) }
                 else act("keytap " + g.bar)
             }
             return
@@ -731,6 +734,12 @@ Window {
         if (n === "playpause") {
             c.moveTo(-15, -12); c.lineTo(-15, 12); c.lineTo(2, 0); c.closePath()
             c.moveTo(9, -12); c.lineTo(9, 12); c.moveTo(16, -12); c.lineTo(16, 12)
+        } else if (n === "swipe") {  // a finger's path through three dots; struck through while off
+            c.moveTo(-16, 8); c.bezierCurveTo(-8, -18, 2, 18, 16, -8)
+            c.stroke(); c.beginPath()
+            c.arc(-16, 8, 3, 0, 2 * Math.PI); c.fill(); c.beginPath()
+            c.arc(16, -8, 3, 0, 2 * Math.PI); c.fill(); c.beginPath()
+            if (!on) { c.moveTo(-14, -14); c.lineTo(14, 14) }
         } else if (n === "hilite") {  // a key cap; filled while highlighting is on
             c.rect(-15, -15, 30, 30); c.stroke(); c.beginPath()
             if (on) { c.rect(-9, -9, 18, 18); c.fill() }
@@ -1779,12 +1788,12 @@ Window {
 
         // ------------------------------------------------ hybrid's bottom corners: media keys, key-highlight toggle
         Repeater {
-            model: win.imodeOn ? win.kbBar.concat(["hilite"]) : []
+            model: win.imodeOn ? win.kbBar.concat(["hilite", "swipe"]) : []
             Canvas {
                 property string n: modelData
-                property bool hi: win.kbHi
+                property bool hi: n === "swipe" ? win.kbSwipe : win.kbHi
                 onHiChanged: requestPaint()
-                x: n === "hilite" ? win.fw - 2 * win.tabS : index * win.tabS; y: win.fh - win.tabS
+                x: n === "hilite" ? win.fw - 2 * win.tabS : n === "swipe" ? win.fw - 3 * win.tabS : index * win.tabS; y: win.fh - win.tabS
                 width: win.tabS; height: win.tabS
                 onPaint: win.drawBarIcon(getContext("2d"), n, width / 2, height / 2, hi)
             }
