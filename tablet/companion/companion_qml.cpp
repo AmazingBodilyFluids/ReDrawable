@@ -426,7 +426,7 @@ Window {
             }
         } else if (c === "light") lightPct = parseInt(a[0])
         else if (c === "unlatch") latched = ({})
-        else if (c === "imode") { imode = a[0] === "hybrid" ? "hybrid" : "tablet"; kbTurn = a[1] === "1" }
+        else if (c === "imode") { imode = a[0] === "hybrid" ? "hybrid" : "tablet"; kbTurn = a[1] === "1"; kbHi = a[2] === "1" }
     }
 
     // ------------------------------------------------ input modes: the mode tab (bottom right)
@@ -461,6 +461,22 @@ Window {
         imode = imode === "hybrid" ? "tablet" : "hybrid"
         act("imode " + imode)
         return true
+    }
+
+    // the bottom corners in hybrid (Ted): media keys bottom left; the key-highlight toggle left of the mode tab
+    readonly property var kbBar: ["volumeup", "volumedown", "volumemute", "playpause"]
+    property bool kbHi: false              // pressed keys turn black while held
+    property var kbDown: ({})              // key index or "t" + top-row index -> fingers on it (for kbHi)
+    function kbBarAt(p) {  // the bottom-corner button under p: a media key name, "hilite", or ""
+        if (!imodeOn || p.y < fh - tabS || p.y >= fh) return ""
+        if (p.x >= 0 && p.x < tabS * kbBar.length) return kbBar[Math.floor(p.x / tabS)]
+        if (p.x >= fw - 2 * tabS && p.x < fw - tabS) return "hilite"
+        return ""
+    }
+    function kbDownAdd(key, d) {
+        var m = Object.assign({}, kbDown), n = (m[key] || 0) + d   // a new object, so the bindings see the change
+        if (n > 0) m[key] = n; else delete m[key]
+        kbDown = m
     }
 
     // the top row (Ted): F1-F12, Print Screen, Insert, Delete, then the rotate button
@@ -536,7 +552,7 @@ Window {
     function kbReset() {
         for (var m in kbHeld) act("key " + m + " 0")
         for (var l in kbLocked) if (!kbHeld[l]) act("key " + l + " 0")
-        kbHeld = ({}); kbLocked = ({}); kbTouch = ({}); padPts = ({}); padPalms = 0
+        kbHeld = ({}); kbLocked = ({}); kbTouch = ({}); padPts = ({}); padPalms = 0; kbDown = ({})
         kbRepeatTimer.stop(); kbRepeatKey = -1
         sendPad()
     }
@@ -559,17 +575,21 @@ Window {
             if (inPad(p)) { padPalms++; sendPad() }
             return
         }
+        var b = kbBarAt(p)
+        if (b !== "") { t[id] = {bar: b}; kbTouch = t; return }   // fires when the finger lifts
         var r = kbRowAt(p)
         if (r >= 0) {
             var rn = kbTop[r]
             if (rn === "rotate") { kbReset(); kbTurn = !kbTurn; act("kbturn " + (kbTurn ? 1 : 0)); return }
-            t[id] = {top: rn}; kbTouch = t   // types when the finger lifts, like the other keys
+            t[id] = {top: rn, r: r}; kbTouch = t   // types when the finger lifts, like the other keys
+            kbDownAdd("t" + r, 1)
             return
         }
         if (!pen && inPad(p)) { t[id] = {pad: true}; kbTouch = t; var pp = padPts; pp[id] = p; padPts = pp; sendPad(); return }
         var k = kbKeyAt(p)
         t[id] = {k: k}; kbTouch = t
         if (k < 0) return
+        kbDownAdd(k, 1)
         var n = kb.keys[k].n
         if (kbMods.indexOf(n) >= 0) {
             var h = kbHeld
@@ -587,9 +607,21 @@ Window {
         delete t[id]; kbTouch = t
         if (!g) return
         if (g.palm) { if (padPalms > 0 && inPad(p)) { padPalms--; sendPad() } return }
-        if (g.top !== undefined) { if (p.y > kb.rowY - 30 && p.y < kb.rowY + kbRowH + 30) act("keytap " + g.top); return }
+        if (g.bar !== undefined) {
+            if (kbBarAt(p) === g.bar) {
+                if (g.bar === "hilite") { kbHi = !kbHi; act("kbhl " + (kbHi ? 1 : 0)) }
+                else act("keytap " + g.bar)
+            }
+            return
+        }
+        if (g.top !== undefined) {
+            kbDownAdd("t" + g.r, -1)
+            if (p.y > kb.rowY - 30 && p.y < kb.rowY + kbRowH + 30) act("keytap " + g.top)
+            return
+        }
         if (g.pad) { var pp = padPts; delete pp[id]; padPts = pp; sendPad(); return }
         if (g.k === undefined || g.k < 0 || g.k >= kb.keys.length) return   // the mode tab, or nothing under it
+        kbDownAdd(g.k, -1)
         var key = kb.keys[g.k], n = key.n
         if (kbMods.indexOf(n) >= 0) {
             var h = kbHeld, e = h[n]
@@ -635,6 +667,24 @@ Window {
         return false
     }
 
+    function drawBarIcon(c, n, cx, cy, on) {  // media keys and the highlight toggle, thin lines like the mode icon
+        c.reset(); c.strokeStyle = "black"; c.fillStyle = "black"; c.lineWidth = 2.4; c.lineJoin = "round"; c.lineCap = "round"
+        c.save(); c.translate(cx, cy); c.scale(1.25, 1.25); c.lineWidth = 2.4 / 1.25; c.beginPath()
+        if (n === "playpause") {
+            c.moveTo(-15, -12); c.lineTo(-15, 12); c.lineTo(2, 0); c.closePath()
+            c.moveTo(9, -12); c.lineTo(9, 12); c.moveTo(16, -12); c.lineTo(16, 12)
+        } else if (n === "hilite") {  // a key cap; filled while highlighting is on
+            c.rect(-15, -15, 30, 30); c.stroke(); c.beginPath()
+            if (on) { c.rect(-9, -9, 18, 18); c.fill() }
+            else { c.moveTo(-7, 7); c.lineTo(0, -7); c.lineTo(7, 7); c.moveTo(-4, 2); c.lineTo(4, 2) }   // an "A"
+        } else {  // speaker, then + / - / x
+            c.moveTo(-18, -6); c.lineTo(-11, -6); c.lineTo(-3, -13); c.lineTo(-3, 13); c.lineTo(-11, 6); c.lineTo(-18, 6); c.closePath()
+            if (n === "volumeup") { c.moveTo(4, 0); c.lineTo(18, 0); c.moveTo(11, -7); c.lineTo(11, 7) }
+            else if (n === "volumedown") { c.moveTo(4, 0); c.lineTo(18, 0) }
+            else { c.moveTo(5, -7); c.lineTo(17, 7); c.moveTo(17, -7); c.lineTo(5, 7) }
+        }
+        c.stroke(); c.restore()
+    }
     function drawModeIcon(c, m, cx, cy, col) {  // tablet = pen, hybrid = keyboard; thin lines like the panel's
         c.reset(); c.strokeStyle = col; c.lineWidth = 2.4; c.lineJoin = "round"; c.lineCap = "round"
         c.save(); c.translate(cx, cy); c.scale(1.25, 1.25); c.beginPath()
@@ -1618,7 +1668,7 @@ Window {
                 Rectangle {
                     property real cw: (win.fw - 2 * win.kbM) / Math.max(1, win.kbRow().length)
                     property bool rot: modelData === "rotate"
-                    property bool on: false
+                    property bool on: win.kbHi && !rot && !!win.kbDown["t" + index]
                     x: win.kbM + index * cw + 5; y: win.kb.rowY + 5; width: cw - 10; height: win.kbRowH - 10; radius: 14
                     color: on ? "black" : "white"; border.color: "black"; border.width: 3; antialiasing: false
                     Text { visible: !parent.rot; anchors.centerIn: parent; width: parent.width - 12; horizontalAlignment: Text.AlignHCenter
@@ -1633,7 +1683,7 @@ Window {
                 model: win.kb.keys
                 Rectangle {
                     property var k: modelData
-                    property bool on: win.kbModOn(k.n) || (k.n === "capslock" && win.kbCaps)
+                    property bool on: win.kbModOn(k.n) || (k.n === "capslock" && win.kbCaps) || (win.kbHi && !!win.kbDown[index])
                     x: k.x + 5; y: k.y + 5; width: k.w - 10; height: k.h - 10; radius: 14
                     color: on ? "black" : "white"; border.color: "black"; border.width: 3; antialiasing: false
                     Text { anchors.centerIn: parent; text: parent.k.t; color: parent.on ? "white" : "black"
@@ -1663,6 +1713,19 @@ Window {
                 onUpdated: (pts) => { for (var i = 0; i < pts.length; i++) win.kbMove(pts[i].pointId, Qt.point(pts[i].x, pts[i].y)) }
                 onReleased: (pts) => { for (var i = 0; i < pts.length; i++) win.kbRelease(pts[i].pointId, Qt.point(pts[i].x, pts[i].y)) }
                 onCanceled: (pts) => { win.kbReset() }
+            }
+        }
+
+        // ------------------------------------------------ hybrid's bottom corners: media keys, key-highlight toggle
+        Repeater {
+            model: win.imodeOn ? win.kbBar.concat(["hilite"]) : []
+            Canvas {
+                property string n: modelData
+                property bool hi: win.kbHi
+                onHiChanged: requestPaint()
+                x: n === "hilite" ? win.fw - 2 * win.tabS : index * win.tabS; y: win.fh - win.tabS
+                width: win.tabS; height: win.tabS
+                onPaint: win.drawBarIcon(getContext("2d"), n, width / 2, height / 2, hi)
             }
         }
 

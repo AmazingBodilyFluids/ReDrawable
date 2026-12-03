@@ -16,7 +16,8 @@ import threading
 
 VK = {"ctrl": 0x11, "shift": 0x10, "alt": 0x12, "win": 0x5B,
       "space": 0x20, "tab": 0x09, "enter": 0x0D, "esc": 0x1B, "backspace": 0x08,
-      "delete": 0x2E, "capslock": 0x14, "printscreen": 0x2C, "insert": 0x2D, "home": 0x24, "end": 0x23, "pageup": 0x21, "pagedown": 0x22,
+      "delete": 0x2E, "capslock": 0x14, "printscreen": 0x2C, "insert": 0x2D,
+      "volumemute": 0xAD, "volumedown": 0xAE, "volumeup": 0xAF, "playpause": 0xB3, "home": 0x24, "end": 0x23, "pageup": 0x21, "pagedown": 0x22,
       "left": 0x25, "up": 0x26, "right": 0x27, "down": 0x28,
       ";": 0xBA, "=": 0xBB, ",": 0xBC, "-": 0xBD, ".": 0xBE, "/": 0xBF, "`": 0xC0,
       "[": 0xDB, "\\": 0xDC, "]": 0xDD, "'": 0xDE}
@@ -24,11 +25,12 @@ VK.update({c: ord(c.upper()) for c in string.ascii_lowercase})
 VK.update({str(d): 0x30 + d for d in range(10)})
 VK.update({f"f{n}": 0x6F + n for n in range(1, 25)})
 # Keys that need KEYEVENTF_EXTENDEDKEY, or Windows reads them as the numeric keypad.
-EXTENDED = {"delete", "insert", "home", "end", "pageup", "pagedown", "left", "up", "right", "down"}
+EXTENDED = {"volumemute", "volumedown", "volumeup", "playpause", "delete", "insert", "home", "end", "pageup", "pagedown", "left", "up", "right", "down"}
 MODIFIERS = ("ctrl", "shift", "alt", "win")
 KEYUP, EXTKEY = 0x2, 0x1
 LABEL = {"ctrl": "Ctrl", "shift": "Shift", "alt": "Alt", "win": "Win", "space": "Space", "tab": "Tab",
          "enter": "Enter", "esc": "Esc", "backspace": "Bksp", "capslock": "Caps", "printscreen": "PrtSc", "delete": "Del", "insert": "Ins",
+         "volumemute": "Mute", "volumedown": "Vol-", "volumeup": "Vol+", "playpause": "Play",
          "home": "Home", "end": "End", "pageup": "PgUp", "pagedown": "PgDn", "left": "Left",
          "up": "Up", "right": "Right", "down": "Down"}
 

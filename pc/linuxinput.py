@@ -45,7 +45,8 @@ KEY = {"esc": 1, "1": 2, "2": 3, "3": 4, "4": 5, "5": 6, "6": 7, "7": 8, "8": 9,
        "'": 40, "`": 41, "shift": 42, "\\": 43, "z": 44, "x": 45, "c": 46, "v": 47, "b": 48, "n": 49,
        "m": 50, ",": 51, ".": 52, "/": 53, "alt": 56, "space": 57, "capslock": 58, "printscreen": 99,
        "home": 102, "up": 103, "pageup": 104, "left": 105, "right": 106, "end": 107, "down": 108,
-       "pagedown": 109, "insert": 110, "delete": 111, "win": 125}
+       "pagedown": 109, "insert": 110, "delete": 111, "win": 125,
+       "volumemute": 113, "volumedown": 114, "volumeup": 115, "playpause": 164}
 KEY.update({f"f{n}": 58 + n for n in range(1, 11)})       # F1..F10 = 59..68
 KEY.update({"f11": 87, "f12": 88})
 KEY.update({f"f{n}": 183 + n - 13 for n in range(13, 25)})  # F13..F24 = 183..194

@@ -603,6 +603,12 @@ class InputModes(unittest.TestCase):
         for k in ("esc", "f1", "f12", "printscreen", "insert", "delete"):   # the top row
             e.tablet_action("keytap " + k)
         self.assertEqual([vk for vk, up in e.sent if not up], [0x1B, 0x70, 0x7B, 0x2C, 0x2D, 0x2E])
+        e.sent.clear()
+        for k in ("volumeup", "volumedown", "volumemute", "playpause"):   # the media keys, bottom left
+            e.tablet_action("keytap " + k)
+        self.assertEqual([vk for vk, up in e.sent if not up], [0xAF, 0xAE, 0xAD, 0xB3])
+        e.tablet_action("kbhl 1")                                          # the highlight toggle is kept
+        self.assertTrue(e.cfg["kb_highlight"])
 
     def test_pen_is_a_pen_all_over_the_hybrid_screen(self):
         e = self.engine(input_mode="tablet", panel="left")

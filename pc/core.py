@@ -65,6 +65,7 @@ DEFAULTS = {
     "touchpad_speed": 1.0,
     "input_mode": "tablet",        # the tablet's mode tab: tablet (pen tablet) | hybrid (keyboard + touchpad, pen everywhere)
     "kb_turn": False,              # the hybrid screen turned a quarter against the tablet screen (upright)
+    "kb_highlight": False,         # hybrid keys turn black while pressed (the toggle by the mode tab)
     "pressure_smooth": 0.0,  # 0 = off; up to 1 = strongest (rt.PressureSmoother)  # touchpad finger mode: cursor pixels per screen pixel of finger travel
     "panel_buttons": None,  # filled from DEFAULT_BUTTONS below; always the active profile's buttons
     "panel_buttons_right": None,  # the same for the right-hand panel (DEFAULT_BUTTONS_RIGHT)
@@ -1727,6 +1728,11 @@ class Engine:
                 self.cfg["kb_turn"] = arg == "1"
                 self.save()
             return
+        elif name == "kbhl":  # the key-highlight toggle next to the mode tab
+            with self.lock:
+                self.cfg["kb_highlight"] = arg == "1"
+                self.save()
+            return
         elif name == "key" and len(parts) == 3:  # the keyboard screen's Shift / Ctrl / Alt / Win: down 1, up 0
             try:
                 (self.keys.down if parts[2] == "1" else lambda k: self.keys.up(k, mask=False))(arg)
@@ -2323,7 +2329,7 @@ class Engine:
             return
         self.refresh_mapper()  # the panel's share of the tablet depends on mode and rotation
         c.send(f"rot {self.companion_rotation()}")
-        c.send(f"imode {self.cfg.get('input_mode', 'tablet')} {int(bool(self.cfg.get('kb_turn')))}")
+        c.send(f"imode {self.cfg.get('input_mode', 'tablet')} {int(bool(self.cfg.get('kb_turn')))} {int(bool(self.cfg.get('kb_highlight')))}")
         shown = self.panel_shown()
         if self.model.panel_cols != 2:  # sent only then, so the other models' tablet screen is as before
             c.send(f"cols {self.model.panel_cols}")
