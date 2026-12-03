@@ -402,6 +402,7 @@ Window {
             traceSrc = src ? "file://" + src : ""
         }
         else if (c === "traceadjust") traceAdjust = a[0] === "1"
+        else if (c === "stickers") stickers = JSON.parse(a.join(" "))
         else if (c === "mask") {  // mask <on> <inverted>
             maskOn = a[0] === "1"; maskInvert = a[1] === "1"
         }
@@ -471,6 +472,8 @@ Window {
     // the bottom corners in hybrid (Ted): media keys bottom left; the key-highlight toggle left of the mode tab
     readonly property var kbBar: ["volumeup", "volumedown", "volumemute", "playpause"]
     property bool kbHi: false              // pressed keys turn black while held
+    property var stickers: ({})            // side -> the sticker's file on the tablet (PNG, colour + transparency)
+    onStickersChanged: refreshScreen()     // one Content-mode pass, so colour reaches the panel
     property bool kbSwipe: true            // swipe typing on (the toggle left of the highlight one)
     property var kbDown: ({})              // key index or "t" + top-row index -> fingers on it (for kbHi)
     function kbBarAt(p) {  // the bottom-corner button under p: a media key name, "hilite", or ""
@@ -530,7 +533,7 @@ Window {
     property var kb: kbLayout(fw, fh, imode)
     function kbLayout(W, H, im) {
         var M = kbM, top = kbRowY + kbRowH + M, keys = [], pad
-        if (im !== "hybrid") return {keys: [], pad: null, rowY: kbRowY, kx: 0, ky: 0, u: 1, rh: 1}
+        if (im !== "hybrid") return {keys: [], pad: null, rowY: kbRowY, kx: 0, ky: 0, u: 1, rh: 1, sl: null, sr: null}
         var kw = W - 2 * M, u = kw / 15, land = W > H
         var rh = land ? u : Math.round(u * 1.1)
         // landscape: the top row at the top edge and the keys right under it (Ted: no gap);
@@ -553,7 +556,14 @@ Window {
             rowY = ky - kbRowH
             pad = {x: tabS, y: M, w: W - tabS - M, h: rowY - 2 * M}   // the media column keeps the left edge
         }
-        return {keys: keys, pad: pad, rowY: rowY, kx: M, ky: ky, u: u, rh: rh}
+        // stickers (Ted): pictures either side of the pad, landscape only; the media column keeps
+        // the left edge and the bottom-right buttons stay clear
+        var sl = null, sr = null
+        if (land) {
+            sl = {x: tabS + M, y: pad.y, w: pad.x - M - (tabS + M), h: pad.h}
+            sr = {x: pad.x + pad.w + M, y: pad.y, w: W - M - (pad.x + pad.w + M), h: H - tabS - M - pad.y}
+        }
+        return {keys: keys, pad: pad, rowY: rowY, kx: M, ky: ky, u: u, rh: rh, sl: sl, sr: sr}
     }
     function kbKeyAt(p) {
         var k = kb.keys
@@ -1442,6 +1452,17 @@ Window {
             x: win.sideX(side); width: win.panelPx; height: view.height
             Rectangle { anchors.fill: parent; color: "white" }
             Rectangle { x: panel.side === "right" ? 0 : parent.width - 3; width: 3; height: parent.height; color: "black" }
+            Text {  // the app's name beside the shortcuts tab (Ted: Ink, 34 px, beside the icon, x -16, y +2)
+                readonly property real gap: win.tabS + 4 - 16
+                visible: win.kinds(panel.side).length < 2   // other tabs in the row take its place
+                x: panel.side === "right" ? 8 : gap; y: 2
+                width: parent.width - 3 - gap - 8; height: win.tabS
+                horizontalAlignment: panel.side === "right" ? Text.AlignRight : Text.AlignLeft
+                verticalAlignment: Text.AlignVCenter
+                text: "ReDrawable"; color: "black"
+                font.family: nameFamily; font.weight: Font.DemiBold; font.pixelSize: 34
+                fontSizeMode: Text.HorizontalFit; minimumPixelSize: 18
+            }
             Item {  // profile row: < name >
                 id: prof
                 x: 16; y: win.profY; width: parent.width - 32; height: win.profH
@@ -1782,6 +1803,16 @@ Window {
                 x: win.kb.pad ? win.kb.pad.x + 5 : 0; y: win.kb.pad ? win.kb.pad.y + 5 : 0
                 width: win.kb.pad ? win.kb.pad.w - 10 : 0; height: win.kb.pad ? win.kb.pad.h - 10 : 0
                 radius: 22; color: "white"; border.color: "black"; border.width: 3; antialiasing: false
+            }
+            Repeater {  // stickers beside the pad
+                model: ["left", "right"]
+                Image {
+                    property var r: modelData === "left" ? win.kb.sl : win.kb.sr
+                    visible: r !== null && !!win.stickers[modelData]
+                    x: r ? r.x : 0; y: r ? r.y : 0; width: r ? r.w : 0; height: r ? r.h : 0
+                    source: win.stickers[modelData] ? "file://" + win.stickers[modelData] : ""
+                    fillMode: Image.PreserveAspectFit; smooth: true; cache: false; asynchronous: false
+                }
             }
             MultiPointTouchArea {
                 anchors.fill: parent

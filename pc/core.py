@@ -71,6 +71,7 @@ DEFAULTS = {
     "kb_highlight": False,
     "swipe_type": True,            # hybrid keyboard: a finger sliding across the letters types a word
     "kb_top": {},                  # hybrid top row: F-keys replaced by shortcuts (clean_kb_top)
+    "stickers": {},                # hybrid, landscape: side ("left"/"right") -> version of sticker-<side>.png
     "pad_gestures": "mixed",       # touchpad gestures: mixed (3 fingers undo/redo, 4 Windows) | drawing | windows
     "swipe_words": [],             # swipe typing: words the user picked from the suggestions (learned)         # hybrid keys turn black while pressed (the toggle by the mode tab)
     "pressure_smooth": 0.0,  # 0 = off; up to 1 = strongest (rt.PressureSmoother)  # touchpad finger mode: cursor pixels per screen pixel of finger travel
@@ -584,6 +585,7 @@ class Companion:
         self.tthumb_sent = {}   # tracing image id -> (version, path) of its thumbnail
         self.mask_sent = {}     # mask id -> (version, path) of its image on the tablet
         self.thumb_sent = {}    # mask id -> (version, path) of its thumbnail
+        self.sticker_sent = {}  # side -> (version, path) of its sticker on the tablet
         self.log = collections.deque(maxlen=300)
         self.started_at = 0
 
@@ -640,6 +642,7 @@ class Companion:
             return  # one hand-over at a time: overlapping sessions fight over the panel
         self.started_at = time.time()
         self.tab, self.trace_sent, self.mask_sent, self.thumb_sent, self.tthumb_sent = tab, {}, {}, {}, {}
+        self.sticker_sent = {}
         src = os.path.join(rt.HERE, "..", "tablet", "companion")
         tab.run(f"mkdir -p {self.REMOTE}")
         for name in self.FILES:  # the app built for this model, under the one name run.sh starts
@@ -1574,6 +1577,75 @@ class Engine:
                 out[t["id"]] = 0
         return out
 
+    # ---- stickers (Ted): a picture each side of the touchpad in hybrid, landscape. The page turns
+    # the file (JPEG, PNG or SVG) into a PNG that keeps its colour and transparency.
+    STICKER_SIDES = ("left", "right")
+
+    def sticker_path(self, side):
+        return os.path.join(os.path.dirname(rt.CONFIG_PATH), f"sticker-{side}.png")
+
+    def set_sticker(self, side, data_url):
+        if side not in self.STICKER_SIDES or not str(data_url).startswith("data:image/png;base64,"):
+            return False
+        raw = base64.b64decode(str(data_url).split(",", 1)[1])
+        if not raw.startswith(b"\x89PNG") or len(raw) > 8_000_000:
+            return False
+        with open(self.sticker_path(side), "wb") as f:
+            f.write(raw)
+        with self.lock:
+            st = dict(self.cfg.get("stickers") or {})
+            st[side] = int(time.time() * 1000)
+            self.cfg["stickers"] = st
+            self.save()
+        self.push_stickers()
+        self.changed()
+        return True
+
+    def clear_sticker(self, side):
+        with self.lock:
+            st = dict(self.cfg.get("stickers") or {})
+            st.pop(side, None)
+            self.cfg["stickers"] = st
+            self.save()
+        try:
+            os.remove(self.sticker_path(side))
+        except OSError:
+            pass
+        self.push_stickers()
+        self.changed()
+
+    def sticker_images(self):
+        """The stickers as PNG data URLs by side, for the desktop picture."""
+        out = {}
+        for side in (self.cfg.get("stickers") or {}):
+            try:
+                with open(self.sticker_path(side), "rb") as f:
+                    out[side] = "data:image/png;base64," + base64.b64encode(f.read()).decode("ascii")
+            except (OSError, TypeError):
+                pass
+        return out
+
+    def push_stickers(self):
+        """Copy each sticker to the tablet (once per version) and tell it where they are."""
+        c = self.companion
+        if not c.running or not c.tab:
+            return
+        out = {}
+        for side, ver in (self.cfg.get("stickers") or {}).items():
+            if side not in self.STICKER_SIDES:
+                continue
+            sent = c.sticker_sent.get(side)
+            if not sent or sent[0] != ver:
+                remote = f"{c.REMOTE}/sticker-{side}-{int(ver)}.png"
+                try:
+                    with open(self.sticker_path(side), "rb") as f:
+                        c.tab.run(f"rm -f {c.REMOTE}/sticker-{side}-*.png; cat > {remote}", f.read())
+                except Exception:
+                    continue
+                sent = c.sticker_sent[side] = (ver, remote)
+            out[side] = sent[1]
+        c.send("stickers " + json.dumps(out))
+
     def trace_thumbs(self):
         out = {}
         for t in list(self.cfg.get("traces") or []):
@@ -2425,6 +2497,7 @@ class Engine:
         c.send(f"rot {self.companion_rotation()}")
         c.send(f"imode {self.cfg.get('input_mode', 'tablet')} {int(bool(self.cfg.get('kb_turn')))} {int(bool(self.cfg.get('kb_highlight')))} {int(bool(self.cfg.get('swipe_type', True)))}")
         c.send("kbtop " + json.dumps(kb_top_labels(self.cfg.get("kb_top"))))
+        self.push_stickers()
         shown = self.panel_shown()
         if self.model.panel_cols != 2:  # sent only then, so the other models' tablet screen is as before
             c.send(f"cols {self.model.panel_cols}")

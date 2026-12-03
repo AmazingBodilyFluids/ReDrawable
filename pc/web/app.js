@@ -539,6 +539,10 @@ const Hybrid = {
     if (land) { const py = ky + 5 * rh + M, pw = Math.min(W * 0.5, 1100); pad = { x: (W - pw) / 2, y: py, w: pw, h: H - M - py }; }
     else pad = { x: this.TAB, y: M, w: W - this.TAB - M, h: rowY - 2 * M };
     out.push(Object.assign(pad, { t: "", n: "pad", k: "pad" }));
+    if (land) {  // stickers: the space either side of the pad (left of it the media column, right the bottom buttons)
+      out.push({ x: this.TAB + M, y: pad.y, w: pad.x - M - (this.TAB + M), h: pad.h, t: "", n: "left", k: "sticker" });
+      out.push({ x: pad.x + pad.w + M, y: pad.y, w: W - M - (pad.x + pad.w + M), h: H - this.TAB - M - pad.y, t: "", n: "right", k: "sticker" });
+    }
     return { W, H, boxes: out };
   },
   // frame fractions (fx, fy) -> a point on the picture's screen rectangle f. Home draws the turned
@@ -554,11 +558,55 @@ const Hybrid = {
     const [x0, y0] = this.toView(f, b.x / L.W, b.y / L.H), [x1, y1] = this.toView(f, (b.x + b.w) / L.W, (b.y + b.h) / L.H);
     return [Math.min(x0, x1), Math.min(y0, y1), Math.abs(x1 - x0), Math.abs(y1 - y0)];
   },
+  // ---- stickers (cfg stickers: side -> version); the images come from the app as PNG data URLs
+  stickers: {}, stickerSig: "",
+  loadStickers() {
+    const sig = JSON.stringify(S.cfg.stickers || {});
+    if (sig === this.stickerSig) return;
+    this.stickerSig = sig;
+    api().sticker_images().then(m => {
+      for (const [side, url] of Object.entries(m || {})) {
+        const im = new Image();
+        im.onload = () => { this.stickers = { ...this.stickers, [side]: im }; Scr.draw(); if (view === "panel") Panel.draw(); };
+        im.src = url;
+      }
+      this.stickers = {};
+    });
+  },
+  drawSticker(ctx, f, L, b) {
+    const im = this.stickers[b.n];
+    if (!im || !im.width) return;
+    const [x, y, w, h] = this.box(f, L, b), r = this.rot(f), bw = r ? h : w, bh = r ? w : h;
+    const k = Math.min(bw / im.width, bh / im.height), dw = im.width * k, dh = im.height * k;
+    ctx.save(); ctx.translate(x + w / 2, y + h / 2);
+    if (r) ctx.rotate(Math.PI / 2);
+    ctx.drawImage(im, -dw / 2, -dh / 2, dw, dh); ctx.restore();
+  },
+  // a JPEG / PNG / SVG file -> a PNG no bigger than the tablet's sticker space, colour and transparency kept
+  pickSticker(side) {
+    api().pick_sticker().then(got => {
+      if (!got) return;
+      if (got.error) { toast(got.error); return; }
+      const im = new Image();
+      im.onerror = () => toast("Couldn't read that image");
+      im.onload = () => {
+        let iw = im.naturalWidth || im.width, ih = im.naturalHeight || im.height;
+        if (!iw || !ih) { iw = ih = 600; }   // an SVG without a size of its own
+        const k = Math.min(1, 640 / iw, 900 / ih), cv = document.createElement("canvas");
+        cv.width = Math.max(1, Math.round(iw * k)); cv.height = Math.max(1, Math.round(ih * k));
+        cv.getContext("2d").drawImage(im, 0, 0, cv.width, cv.height);   // no background: transparent stays transparent
+        api().set_sticker(side, cv.toDataURL("image/png")).then(ok => { if (!ok) toast("Couldn't save the sticker"); refresh(); });
+      };
+      im.src = got.url;
+    });
+  },
   draw(ctx, f, lit) {
     const L = this.layout(), s = f.w / (this.rot(f) ? L.H : L.W);
+    this.loadStickers();
     if (!lit) { ctx.fillStyle = "#fff"; ctx.fillRect(f.x, f.y, f.w, f.h); }
     ctx.textAlign = "center"; ctx.textBaseline = "middle";
     for (const b of L.boxes) {
+      if (b.k === "sticker") { if (!lit) this.drawSticker(ctx, f, L, b); continue; }
       if (lit && !(b.k !== "pad" && lit.includes(b.n))) continue;
       const [x, y, w, h] = this.box(f, L, b), g = Math.max(1, 5 * s);
       ctx.lineWidth = Math.max(1, 2.5 * s);
@@ -1519,6 +1567,11 @@ const Panel = {
     if (!this.recording && document.activeElement !== $("#peName") && document.activeElement !== $("#peKeys")) this.fill();
     this.renderTaps();
     this.renderTop();
+    for (const b of $$("[data-sticker]")) b.onclick = () => Hybrid.pickSticker(b.dataset.sticker);
+    for (const b of $$("[data-unsticker]")) {
+      b.disabled = !(S.cfg.stickers || {})[b.dataset.unsticker];
+      b.onclick = () => api().clear_sticker(b.dataset.unsticker).then(refresh);
+    }
   },
 
   // ---- the hybrid top row: F1-F12, each replaceable by a shortcut (cfg kb_top)
@@ -2802,7 +2855,8 @@ const Tip = {
   show(t) {
     if (!this.el) { this.el = document.createElement("div"); this.el.className = "tip"; document.body.appendChild(this.el); }
     const r = t.getBoundingClientRect(), e = this.el;
-    e.textContent = t.dataset.tip; e.classList.add("on");
+    // words break only at spaces: "Wi-Fi", "F1-F12", "Ctrl+Z" never split across lines (Ted)
+    e.innerHTML = esc(t.dataset.tip).replace(/\S*[-+/]\S*/g, w => `<span class="nw">${w}</span>`); e.classList.add("on");
     const w = e.offsetWidth, h = e.offsetHeight, m = 8;
     let x = Math.min(Math.max(m, r.left), innerWidth - w - m), y = r.bottom + 6;
     if (y + h > innerHeight - m) y = r.top - h - 6;

@@ -307,6 +307,31 @@ class Api:
         self._engine.add_trace(path)
         return path
 
+    def pick_sticker(self):
+        """File dialog for a sticker; the file as a data URL for the page to draw, or None."""
+        kinds = ("Images (*.png;*.jpg;*.jpeg;*.svg)", "All files (*.*)")
+        got = self._window.create_file_dialog(webview.OPEN_DIALOG, file_types=kinds)
+        if not got:
+            return None
+        path = got[0] if isinstance(got, (list, tuple)) else got
+        mime = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".svg": "image/svg+xml"}.get(
+            os.path.splitext(path)[1].lower())
+        if not mime or os.path.getsize(path) > 30_000_000:
+            return {"error": "Use a JPEG, PNG or SVG file"}
+        import base64
+        with open(path, "rb") as f:
+            return {"url": f"data:{mime};base64," + base64.b64encode(f.read()).decode("ascii"),
+                    "name": os.path.basename(path)}
+
+    def set_sticker(self, side, data_url):
+        return self._engine.set_sticker(side, data_url)
+
+    def clear_sticker(self, side):
+        self._engine.clear_sticker(side)
+
+    def sticker_images(self):
+        return self._engine.sticker_images()
+
     def trace_thumbs(self):
         return self._engine.trace_thumbs()
 
