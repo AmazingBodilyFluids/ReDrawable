@@ -491,7 +491,9 @@ Window {
         if (im !== "hybrid") return {keys: [], pad: null, rowY: kbRowY}
         var kw = W - 2 * M, u = kw / 15, land = W > H
         var rh = land ? u : Math.round(u * 1.1)
-        var ky = land ? top : H - tabS - 8 - 5 * rh   // upright: the mode tab keeps the bottom-right corner
+        // landscape: the top row at the top edge and the keys right under it (Ted: no gap);
+        // upright: the mode tab keeps the bottom-right corner
+        var ky = land ? M + kbRowH : H - tabS - 8 - 5 * rh
         for (var r = 0; r < kbRows.length; r++) {
             var x = M
             for (var c = 0; c < kbRows[r].length; c++) {
@@ -503,7 +505,7 @@ Window {
                 x += w
             }
         }
-        var rowY = kbRowY
+        var rowY = M
         if (land) { var py = ky + 5 * rh + M, pw = Math.min(W * 0.5, 1100); pad = {x: (W - pw) / 2, y: py, w: pw, h: H - M - py} }
         else {  // upright (Ted): the top row sits on the keys, the pad takes everything above
             rowY = ky - kbRowH
