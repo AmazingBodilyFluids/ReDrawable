@@ -2584,6 +2584,19 @@ class Engine:
             self.save()
         self.swipe_space = True
 
+    PAD_SWIPE4 = {"up": "win+tab", "down": "win+d", "left": "alt+tab", "right": "alt+tab"}
+
+    def pad_gesture(self, name):
+        """A touchpad gesture (touchpad.TouchPad): undo / redo / zoom as Tablet mode's gestures,
+        four-finger swipes as Windows' own (Task view, desktop, switch app)."""
+        if name.startswith("swipe4 "):
+            try:
+                self.keys.combo(self.PAD_SWIPE4[name.split()[1]])
+            except (KeyError, ValueError):
+                pass
+            return
+        self.tablet_action(name)
+
     def on_touchpad(self, live, pts):
         if self.touchpad is None:
             try:
@@ -2593,6 +2606,7 @@ class Engine:
                 return
         self.touchpad.speed = float(self.cfg.get("touchpad_speed", 1.0))
         self.touchpad.flip = self.cfg.get("pad_scroll") == "down"
+        self.touchpad.gesture = self.pad_gesture
         if not live:
             self.touchpad.mute()
             return

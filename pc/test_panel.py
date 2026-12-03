@@ -1129,6 +1129,26 @@ class TouchPadMode(unittest.TestCase):
         self.assertEqual(out.ev, [("wheel", 2)])
         self.assertNotIn(("move", 0, 90), out.ev)
 
+    def test_gestures(self):  # hybrid touchpad: pinch zooms, 3 fingers undo / redo, 4 fingers swipe once
+        p, out = self.pad()
+        got = []
+        p.gesture = got.append
+        p.update({"a": (100, 100), "b": (200, 100)})
+        p.update({"a": (40, 100), "b": (260, 100)})        # spread 100 -> 220: two zoom steps
+        p.update({})
+        self.assertEqual(got, ["zoomin", "zoomin"])
+        self.assertEqual(out.ev, [])                        # no scroll, no right-click
+        got.clear()
+        three = lambda x: {"a": (x, 100), "b": (x + 30, 120), "c": (x + 60, 100)}
+        p.update(three(500)); p.update(three(250)); p.update(three(380))   # left 2 steps, back 1
+        p.update({})
+        self.assertEqual(got, ["undo", "undo", "redo"])
+        got.clear()
+        four = lambda y: {k: (100 + 30 * i, y) for i, k in enumerate("abcd")}
+        p.update(four(500)); p.update(four(300)); p.update(four(100))
+        p.update({})
+        self.assertEqual(got, ["swipe4 up"])
+
     def test_scroll_direction_flips(self):  # Panel & gestures > Hybrid > Scrolling: swipe up scrolls down
         p, out = self.pad()
         p.flip = True

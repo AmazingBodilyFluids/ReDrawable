@@ -3,6 +3,9 @@
 One finger moves the cursor (relative, like a touchpad, not to where the finger is). A quick tap
 clicks, a two-finger tap right-clicks, two fingers dragging up or down scroll. Tap, then touch
 again and drag within a moment: the left button stays down for the drag (select, move windows).
+Gestures (Ted, hybrid): two fingers pinching zoom; three fingers sideways undo / redo one step at
+a time, like Tablet mode's swipe; four fingers swipe once: up Task view, down desktop, sideways
+switch app. They go out through gesture(name), which the app maps to keys.
 
 Contacts come in as screen pixels (the pen's own mapping, so the tablet's rotation is already
 applied); the output is a small pointer object (WinPointer / LinuxPointer below, or a fake in tests).
@@ -14,6 +17,9 @@ TAP_MS = 220          # a touch shorter than this that hardly moved is a tap
 TAP_SLOP = 14         # screen pixels a tap may wander
 DRAG_GAP_MS = 300     # touch again this soon after a tap and drag: the button stays down
 SCROLL_PX = 40        # screen pixels of two-finger travel per wheel notch
+PINCH_PX = 60         # change in the two fingers' spread per zoom step
+STEP_PX = 120         # three-finger sideways travel per undo / redo
+SWIPE4_PX = 150       # four-finger travel for its one swipe
 
 
 class TouchPad:
@@ -24,6 +30,7 @@ class TouchPad:
         self.reset()
         self.last_tap = -1.0
         self.flip = False     # True: swipe up scrolls down (Windows' way); False: swipe up scrolls up
+        self.gesture = lambda name: None   # "zoomin" "zoomout" "undo" "redo" "swipe4 up|down|left|right"
 
     def reset(self):
         self.prev = {}        # id -> (x, y) last update
@@ -32,6 +39,13 @@ class TouchPad:
         self.travel = 0.0     # how far the fingers went this touch, in screen pixels
         self.frac = [0.0, 0.0]  # sub-pixel cursor travel carried to the next update
         self.scroll = 0.0
+        self.spread0 = None   # two fingers: their first distance apart; None once scrolling won
+        self.zoomed = 0       # zoom steps sent this touch
+        self.scrolled = False
+        self.g = [0.0, 0.0]   # three / four fingers: centre travel since that many came down
+        self.gn = 0
+        self.steps = 0        # undo (-) / redo (+) steps sent this touch
+        self.swiped = False
         self.dragging = False
         self.drag_armed = False
 
@@ -46,6 +60,12 @@ class TouchPad:
             self.t0 = now
             self.drag_armed = n == 1 and 0 <= now - self.last_tap <= DRAG_GAP_MS / 1000
         self.max_n = max(self.max_n, n)
+        spread = None
+        if n == 2:
+            (a, b) = [contacts[c] for c in sorted(contacts)]
+            spread = ((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2) ** 0.5
+            if self.spread0 is None and not self.scrolled and not self.zoomed:
+                self.spread0 = spread   # the second finger just came down
         same = [cid for cid in contacts if cid in self.prev]
         if same:
             dx = sum(contacts[c][0] - self.prev[c][0] for c in same) / len(same)
@@ -56,12 +76,38 @@ class TouchPad:
                     self.dragging = True
                     self.out.button("left", True)
                 self._move(dx, dy)
-            elif n == 2:
-                self.scroll += dy
-                notches = int(self.scroll / SCROLL_PX)
-                if notches:
-                    self.scroll -= notches * SCROLL_PX
-                    self.out.wheel(-notches if self.flip else notches)  # unflipped: fingers down = wheel down
+            elif n == 2 and self.max_n == 2:
+                if self.spread0 is not None and not self.zoomed and abs(self.scroll) > SCROLL_PX / 2:
+                    self.spread0, self.scrolled = None, True   # scrolling: the spread no longer matters
+                if self.spread0 is not None:
+                    k = int((spread - self.spread0) / PINCH_PX)
+                    if k != self.zoomed:
+                        while self.zoomed < k:
+                            self.gesture("zoomin"); self.zoomed += 1
+                        while self.zoomed > k:
+                            self.gesture("zoomout"); self.zoomed -= 1
+                        self.travel += TAP_SLOP + 1   # not a tap
+                if not self.zoomed:
+                    self.scroll += dy
+                    notches = int(self.scroll / SCROLL_PX)
+                    if notches:
+                        self.scroll -= notches * SCROLL_PX
+                        self.out.wheel(-notches if self.flip else notches)  # unflipped: fingers down = wheel down
+            elif n in (3, 4):
+                if self.gn != n:
+                    self.gn, self.g = n, [0.0, 0.0]
+                self.g[0] += dx
+                self.g[1] += dy
+                gx, gy = self.g
+                if n == 3 and not self.swiped and (self.steps or abs(gx) >= 1.5 * abs(gy)):
+                    k = int(gx / STEP_PX)   # left undoes, right redoes; back the other way takes steps back
+                    while self.steps > k:
+                        self.gesture("undo"); self.steps -= 1
+                    while self.steps < k:
+                        self.gesture("redo"); self.steps += 1
+                elif n == 4 and not self.swiped and max(abs(gx), abs(gy)) >= SWIPE4_PX:
+                    self.swiped = True
+                    self.gesture("swipe4 " + (("right" if gx > 0 else "left") if abs(gx) > abs(gy) else ("down" if gy > 0 else "up")))
         self.prev = dict(contacts)
 
     def mute(self):
