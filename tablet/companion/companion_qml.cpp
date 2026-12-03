@@ -633,7 +633,17 @@ Window {
         // swipe typing: a finger that leaves a letter key by half a key width is spelling a word
         if (g && g.k !== undefined && g.k >= 0 && g.k < kb.keys.length) {
             if (!g.path) {
-                if (!kbSwipe || !/^[a-z']$/.test(kb.keys[g.k].n) || Math.hypot(p.x - g.sx, p.y - g.sy) < kb.u * 0.5) return
+                if (Math.hypot(p.x - g.sx, p.y - g.sy) < kb.u * 0.5) return
+                if (!kbSwipe && kbMods.indexOf(kb.keys[g.k].n) < 0) {
+                    // swipe typing off (Ted): a finger sliding off its key is a touchpad finger, so
+                    // gestures work over the keys too; its key doesn't type
+                    kbDownAdd(g.k, -1)
+                    if (kbRepeatKey === g.k) { kbRepeatTimer.stop(); kbRepeatKey = -1 }
+                    g.k = -1; g.pad = true
+                    var pp = padPts; pp[id] = p; padPts = pp; sendPad()
+                    return
+                }
+                if (!kbSwipe || !/^[a-z']$/.test(kb.keys[g.k].n)) return
                 g.path = [kbUnits(Qt.point(g.sx, g.sy))]
                 kbDownAdd(g.k, -1)
             }
