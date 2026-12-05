@@ -102,8 +102,11 @@
             <div class="pane-title" data-tip="Which display the pen reaches. Drag a box on the picture to use part of the tablet.">Screen area</div>
             <select class="input" data-key="monitor" data-type="int" id="monSel"></select>
             <div class="opt mt"><div class="tx" id="fitTx"><div class="t1">Fit</div></div>
-              <div class="seg" data-key="fit">
-                <button data-v="crop">Fill</button><button data-v="letterbox">Whole tablet</button><button data-v="stretch">Stretch</button>
+              <div class="seg" data-key="fit" id="fitSeg">
+                <button data-v="crop" data-tip="The whole display; a slice of the tablet goes unused.">Fill</button><button data-v="letterbox" data-tip="The whole tablet; part of the display is out of reach.">Whole tablet</button><button data-v="stretch" data-tip="Whole tablet on the whole display. Warning: strokes come out slightly warped.">Stretch</button>
+              </div>
+              <div class="seg" data-key="hybrid_fit" id="fitSegH" hidden>
+                <button data-v="crop" data-tip="The whole display; a slice of the tablet goes unused.">Fill</button><button data-v="letterbox" data-tip="The whole tablet; part of the display is out of reach.">Whole tablet</button><button data-v="stretch" class="na" aria-disabled="true" data-tip="Not in Hybrid: strokes would be warped.">Stretch</button>
               </div></div>
             <div class="opt"><div class="tx"><div class="t1">Active area</div><div class="t2 mono" id="areaText"></div></div>
               <div class="row">

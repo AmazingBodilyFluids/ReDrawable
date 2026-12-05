@@ -294,11 +294,12 @@ for (const b of $$("#viewTogs button")) b.classList.toggle("on", S.cfg[b.dataset
     : "Grey lightens the stroke: mid grey gives half the pressure.";
   if (document.activeElement !== $("#trailR")) { $("#trailR").value = trailToSlider(S.cfg.trail_ms); paintRange($("#trailR")); }
   $("#trailV").textContent = trailText(S.cfg.trail_ms);
-  $("#fitTx").dataset.tip = {
+  $("#fitSeg").hidden = hybridCfg(); $("#fitSegH").hidden = !hybridCfg();
+  $("#fitTx").dataset.tip = ({
     crop: "The whole display; a slice of the tablet goes unused.",
     letterbox: "The whole tablet; part of the display is out of reach.",
-    stretch: "Stretched to fit. Circles may turn oval. Upright Hybrid uses Fill.",
-  }[S.cfg.fit] || "";
+    stretch: "Stretched to fit. Warning: strokes come out slightly warped.",
+  }[fitNow()] || "") + (hybridCfg() ? " Hybrid's own setting; no Stretch there." : "");
   const a = S.cfg.area;
   $("#areaText").textContent = `left ${pct(a[0])} · top ${pct(a[1])} · right ${pct(a[2])} · bottom ${pct(a[3])}`;
   $("#ratios").innerHTML = ratiosHtml();
@@ -396,7 +397,7 @@ document.addEventListener("focusout", e => { if (e.target === editing) editing =
 for (const seg of $$(".seg[data-key]")) {
   seg.addEventListener("click", e => {
     const b = e.target.closest("button");
-    if (!b) return;
+    if (!b || b.classList.contains("na")) return;   // .na: shown but not a choice here (Stretch in Hybrid)
     for (const x of $$("button", seg)) x.classList.toggle("on", x === b);
     setKey(seg.dataset.key, b.dataset.v).then(refresh);
   });
@@ -528,17 +529,20 @@ function ratioText(x) {
   return tall ? `1:${r.toFixed(2)}` : `${r.toFixed(2)}:1`;
 }
 const areaAspect = a => S.aspect * (a[2] - a[0]) / (a[3] - a[1]);
+// Hybrid keeps its own Fit (Whole tablet unless Fill is chosen, never Stretch): core.build_mapper
+const hybridCfg = () => S.cfg.input_mode === "hybrid";
+const fitNow = () => hybridCfg() ? (S.cfg.hybrid_fit === "crop" ? "crop" : "letterbox") : S.cfg.fit;
 function monitorNow() {
   return (S.monitors || []).find(m => m.index === S.cfg.monitor) || (S.monitors || [])[0];
 }
 function ratiosHtml() {
-  // upright Hybrid: the area's shape as the tablet is held, and Stretch gives way to Fill (core.build_mapper)
-  const up = S.cfg.input_mode === "hybrid" && !!S.cfg.kb_turn, fit = up && S.cfg.fit === "stretch" ? "crop" : S.cfg.fit;
+  // upright Hybrid: the area's shape as the tablet is held
+  const up = hybridCfg() && !!S.cfg.kb_turn, fit = fitNow();
   const m = monitorNow(), A = up ? 1 / areaAspect(S.cfg.area) : areaAspect(S.cfg.area), D = m ? m.w / m.h : A;
   let out = `<span><b>active area</b> ${ratioText(A)}</span>` + (m ? `<span><b>display</b> ${ratioText(D)} · ${m.w} × ${m.h}</span>` : "");
   if (Math.abs(A / D - 1) < 0.015) return out + "<span>same shape: nothing cut off or stretched</span>";
   if (fit === "stretch")
-    return out + `<span><b>stretched</b> ×${(D > A ? D / A : A / D).toFixed(2)} ${D > A ? "wider" : "taller"}</span>`;
+    return out + `<span class="warn"><b>stretched</b> ×${(D > A ? D / A : A / D).toFixed(2)} ${D > A ? "wider" : "taller"}: strokes slightly warped</span>`;
   if (fit === "letterbox") return out + `<span><b>reachable</b> a ${ratioText(A)} part of the display</span>`;
   return out + `<span><b>used</b> a ${ratioText(D)} part of the area</span>`;
 }

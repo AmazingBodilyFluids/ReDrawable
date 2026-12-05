@@ -693,16 +693,30 @@ class InputModes(unittest.TestCase):
         e.refresh_mapper()
         self.assertFalse(e.mapper.turn)
 
-    def test_upright_hybrid_never_stretches(self):
-        # Ted, 2026-12-05: Fit = Stretch pulled the upright 3:4 tablet over the 16:9 display
+    def test_hybrid_has_its_own_fit_and_never_stretches(self):
+        # Ted, 2026-12-05: Fit = Stretch pulled the upright 3:4 tablet over the 16:9 display.
+        # "make whole area the default and disable stretch in both hybrid modes"
+        self.assertEqual(core.DEFAULTS["hybrid_fit"], "letterbox")
         e = self.engine(input_mode="hybrid", fit="stretch", area=[0.0, 0.0, 1.0, 1.0], orientation="landscape-cw")
         e.monitors, e.calibration, e.pen, e.worker = [(0, 0, 1920, 1080)], None, None, None
         e.save = lambda: None
         e.lock = threading.RLock()
         e.refresh_mapper()
-        self.assertEqual(e.mapper.fit, "stretch")                # landscape: as chosen
+        self.assertEqual(e.mapper.fit, "letterbox")              # landscape Hybrid: whole tablet, not Stretch
+        self.assertEqual(e.mapper.used_region(), (0.0, 0.0, 1.0, 1.0))
         e.tablet_action("kbturn 1")
+        self.assertEqual(e.mapper.fit, "letterbox")              # upright too
+        self.assertEqual(e.mapper.used_region(), (0.0, 0.0, 1.0, 1.0))
+        e.cfg["hybrid_fit"] = "stretch"                          # not a choice in Hybrid
+        e.refresh_mapper()
+        self.assertEqual(e.mapper.fit, "letterbox")
+        e.cfg["input_mode"] = "tablet"                           # Tablet mode keeps what was chosen there
+        e.refresh_mapper()
+        self.assertEqual(e.mapper.fit, "stretch")
+        e.cfg.update(input_mode="hybrid", hybrid_fit="crop")     # Fill, upright: a band across the width
+        e.refresh_mapper()
         m = e.mapper
+        self.assertTrue(m.turn)
         self.assertEqual(m.fit, "crop")
         # the same distance along either edge of the glass (3 wide, 4 tall) is the same distance on the display
         x0, y0 = 11180 / 2, 15340 / 2
@@ -713,8 +727,6 @@ class InputModes(unittest.TestCase):
         # the whole display is reached from a band across the upright tablet's width
         for got, want in zip(m.used_region(), (0.0, 0.2891, 1.0, 0.7109)):
             self.assertAlmostEqual(got, want, places=3)
-        e.tablet_action("kbturn 0")
-        self.assertEqual(e.mapper.fit, "stretch")
 
 
 class PanelGeometry(unittest.TestCase):

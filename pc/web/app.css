@@ -120,6 +120,7 @@ h2 { font-size:15px; font-weight:500; color:var(--text); }
 /* the picture grows with the window, leaving room for the bars around it */
 .preview-wrap.stage { height:clamp(320px, calc(100vh - 300px), 900px); }
 .ratios { justify-content:flex-end; flex:none !important; }
+.ratios span.warn, .ratios span.warn b { color:var(--amber); }
 .big { font-size:26px; font-weight:300; color:var(--ink); line-height:1.25; }
 /* Calibrate's screen area: the picture you drag the area on, its settings beside it */
 .area-grid { display:grid; grid-template-columns:minmax(0, 1.5fr) minmax(320px, 1fr); gap:24px; align-items:start; }
@@ -175,6 +176,7 @@ select.input option { background:var(--s2); }
 select.input:focus-visible { outline:1.5px solid var(--accent-b); outline-offset:2px; }
 .sb-link { color:var(--amber); cursor:pointer; font-family:var(--f-sans); font-size:11.5px; text-decoration:underline; text-underline-offset:2px; }
 .sb-link:hover { color:var(--text); }
+.seg button.na { opacity:.35; cursor:default; }
 .seg button.on { background:var(--accent-d); color:var(--accent); box-shadow:inset 0 0 0 1px var(--accent-b); }
 
 input[type=range] { -webkit-appearance:none; appearance:none; width:100%; height:22px; background:transparent; cursor:pointer; }

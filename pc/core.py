@@ -43,7 +43,7 @@ DEFAULTS = {
     # Wi-Fi: SSH over Wi-Fi is switched on over the cable (rm-ssh-over-wlan); the tablet's Wi-Fi
     # address is refreshed on every cable connection, and its SSH host key is pinned then, so a
     # Wi-Fi login only goes to the tablet that was plugged in
-    "wifi": False, "wifi_host": "", "host_key": "", "paired_at": "", "wifi_off_pending": False, "monitor": 0, "fit": "crop", "edge_lift": True,
+    "wifi": False, "wifi_host": "", "host_key": "", "paired_at": "", "wifi_off_pending": False, "monitor": 0, "fit": "crop", "hybrid_fit": "letterbox", "edge_lift": True,
     "orientation": "as-calibrated", "area": [0.0, 0.0, 1.0, 1.0], "gamma": 1.0, "threshold": 0.0,
     "tilt": True, "feedback": "indirect", "companion_rot": "Match calibration",
     # plug-and-play
@@ -2262,10 +2262,10 @@ class Engine:
             area = (y0, 1 - x1, y1, 1 - x0)
         mon = self.monitors[min(int(self.cfg["monitor"]), len(self.monitors) - 1)]
         fit = self.cfg["fit"]
-        if turn and fit == "stretch":
-            # Upright, the tablet is 3:4 against a wide display: Stretch would pull every stroke to
-            # more than twice its width (Ted, 2026-12-05). Upright keeps the shape: Fill.
-            fit = "crop"
+        if self.hybrid():
+            # Hybrid has its own Fit: Whole tablet unless Fill is chosen, never Stretch, landscape or
+            # upright (Ted, 2026-12-05: upright, Stretch pulled every stroke 2.4 times wider).
+            fit = "crop" if self.cfg.get("hybrid_fit") == "crop" else "letterbox"
         return rt.Mapper(absinfo=absinfo, monitor=mon, orientation=self.cfg["orientation"], fit=fit,
                          swap=cal.get("swap", False), flip_u=cal.get("flip_u", False), flip_v=cal.get("flip_v", False),
                          homography=cal.get("homography"), correction=cal.get("correction"), aspect=cal.get("aspect"),
