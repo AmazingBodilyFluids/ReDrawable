@@ -270,6 +270,9 @@ class Mapper:
     aspect: float = None  # measured width/height of the calibrated frame
     panel_aspect: float = 0.75  # the model's panel width/height in portrait (devices.Model.aspect)
     edge_lift: bool = True  # a stroke that leaves the mapped area lifts instead of running along the screen edge
+    # Hybrid upright: the tablet is held a quarter turn from how its screen (and `orientation`) sits,
+    # the way the keyboard is drawn. `area` is then given in that held frame too.
+    turn: bool = False
 
     def _norm(self, axis, value):
         a = self.absinfo[axis]
@@ -316,10 +319,19 @@ class Mapper:
             aspect = 1 / aspect
         return aspect
 
+    def held(self, p, q):
+        """Tablet-screen fractions -> fractions of the frame as the tablet is held. The same with no
+        turn; turned, the screen's top-right corner is the held frame's top-left (the companion's
+        keyboard frame, rotated a quarter clockwise on the screen)."""
+        return (q, 1 - p) if self.turn else (p, q)
+
+    def held_aspect(self):
+        return 1 / self.oriented_aspect() if self.turn else self.oriented_aspect()
+
     def _fit_scale(self):
         """(axis, scale) applied around the area centre: axis 0 = horizontal, 1 = vertical."""
         ax0, ay0, ax1, ay1 = self.area
-        aspect = self.oriented_aspect() * (ax1 - ax0) / (ay1 - ay0)
+        aspect = self.held_aspect() * (ax1 - ax0) / (ay1 - ay0)
         l, t, r, b = self.monitor
         m_aspect = (r - l) / (b - t)
         if self.fit == "stretch":
@@ -342,10 +354,10 @@ class Mapper:
 
     def _pq(self, x, y):
         """Position on the monitor as fractions, before clamping (outside 0..1 = off the mapped area)."""
-        return self.fit_frac(*self.oriented(*self.uv(x, y)))
+        return self.fit_frac(*self.held(*self.oriented(*self.uv(x, y))))
 
     def fit_frac(self, p, q):
-        """Oriented tablet fractions (as the tablet screen shows them) -> monitor fractions."""
+        """Fractions of the tablet as it is held (the tablet screen's own, unless `turn`) -> monitor fractions."""
         ax0, ay0, ax1, ay1 = self.area
         p = (p - ax0) / (ax1 - ax0)
         q = (q - ay0) / (ay1 - ay0)
@@ -413,6 +425,7 @@ class Mapper:
         if self.orientation == "landscape-cw":   dx, dy = -dy, dx
         elif self.orientation == "landscape-ccw": dx, dy = dy, -dx
         elif self.orientation == "portrait-flipped": dx, dy = -dx, -dy
+        if self.turn: dx, dy = dy, -dx
         return dx, dy
 
 

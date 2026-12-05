@@ -2009,6 +2009,7 @@ class Engine:
             with self.lock:
                 self.cfg["kb_turn"] = arg == "1"
                 self.save()
+            self.refresh_mapper()  # the pen follows the turn: up as the tablet is held is up on the display
             return
         elif name == "kbhl":  # the key-highlight toggle next to the mode tab
             with self.lock:
@@ -2248,14 +2249,23 @@ class Engine:
                 self.cfg_problem = ""
         self.changed()
 
+    def kb_turned(self):
+        """Hybrid upright: the keyboard and touchpad are drawn a quarter turn against the tablet
+        screen, and the tablet is held that way."""
+        return self.hybrid() and bool(self.cfg.get("kb_turn"))
+
     def build_mapper(self, absinfo):
         cal = self.calibration or {}
+        area, turn = tuple(self.effective_area()), self.kb_turned()
+        if turn:  # the same rectangle of the glass, in the held frame's axes (see Mapper.held)
+            x0, y0, x1, y1 = area
+            area = (y0, 1 - x1, y1, 1 - x0)
         mon = self.monitors[min(int(self.cfg["monitor"]), len(self.monitors) - 1)]
         return rt.Mapper(absinfo=absinfo, monitor=mon, orientation=self.cfg["orientation"], fit=self.cfg["fit"],
                          swap=cal.get("swap", False), flip_u=cal.get("flip_u", False), flip_v=cal.get("flip_v", False),
                          homography=cal.get("homography"), correction=cal.get("correction"), aspect=cal.get("aspect"),
                          pressure_gamma=float(self.cfg["gamma"]), pressure_threshold=float(self.cfg["threshold"]),
-                         area=tuple(self.effective_area()), edge_lift=bool(self.cfg["edge_lift"]),
+                         area=area, turn=turn, edge_lift=bool(self.cfg["edge_lift"]),
                          invert_tilt_y=(self.pen or {}).get("invert_tilt_y", True),
                          panel_aspect=self.model.aspect)
 

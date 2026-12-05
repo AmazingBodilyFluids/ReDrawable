@@ -666,10 +666,31 @@ class InputModes(unittest.TestCase):
 
     def test_rotate_button_is_kept_and_releases_keys(self):
         e = self.engine(input_mode="hybrid")
+        e.refresh_mapper = lambda: None
         e.tablet_action("key shift 1")
         e.tablet_action("kbturn 1")
         self.assertTrue(e.cfg["kb_turn"])
         self.assertEqual(e.keys.held, set())
+
+    def test_pen_mapping_follows_the_rotate_button(self):
+        # Ted, 2026-12-05: upright Hybrid still mapped the pen as landscape
+        e = self.engine(input_mode="hybrid", area=[0.1, 0.0, 1.0, 0.8])
+        e.monitors, e.calibration, e.pen, e.worker = [(0, 0, 1920, 1080)], None, None, None
+        e.save = lambda: None
+        e.lock = threading.RLock()
+        e.refresh_mapper()
+        self.assertFalse(e.mapper.turn)
+        self.assertEqual(e.mapper.area, (0.1, 0.0, 1.0, 0.8))
+        e.tablet_action("kbturn 1")                              # the mapper is rebuilt at once
+        self.assertTrue(e.mapper.turn)
+        # the same rectangle of the glass, in the held frame: x = down the screen, y = 1 - across
+        for got, want in zip(e.mapper.area, (0.0, 0.0, 0.8, 0.9)):
+            self.assertAlmostEqual(got, want)
+        e.tablet_action("kbturn 0")
+        self.assertFalse(e.mapper.turn)
+        e.cfg.update(kb_turn=True, input_mode="tablet")          # the turn belongs to Hybrid only
+        e.refresh_mapper()
+        self.assertFalse(e.mapper.turn)
 
 
 class PanelGeometry(unittest.TestCase):

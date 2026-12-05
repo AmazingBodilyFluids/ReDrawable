@@ -222,6 +222,27 @@ class Mapping(unittest.TestCase):
         m2.absinfo = dict(ABS, TILT_X={"min": -1000, "max": 1000, "res": 1146})  # units/radian
         self.assertEqual(m2.tilt("TILT_X", 573), 29)
 
+    def test_hybrid_upright_turns_the_pen_with_the_keyboard(self):
+        # The keyboard frame is drawn a quarter clockwise on the tablet screen, so the screen's
+        # top-right corner is the top-left of the tablet as it is then held.
+        xm, ym = ABS["X"]["max"], ABS["Y"]["max"]
+        flat = mapper(monitor=(0, 0, 1000, 1000), invert_tilt_y=False)
+        up = mapper(monitor=(0, 0, 1000, 1000), turn=True, invert_tilt_y=False)
+        self.assertEqual(flat.to_screen(xm, 0), (999, 0))        # screen top right, no turn
+        self.assertEqual(up.to_screen(xm, 0), (0, 0))            # ... is the display's top left when held upright
+        self.assertEqual(up.to_screen(0, 0), (0, 999))           # screen top left -> bottom left
+        self.assertEqual(up.to_screen(0, ym), (999, 999))        # screen bottom left -> bottom right
+        self.assertEqual(up.to_screen(xm, ym), (999, 0))         # screen bottom right -> top right
+        # moving down the screen moves right on the display; tilt turns the same way
+        self.assertGreater(up.to_screen(xm // 2, ym)[0], up.to_screen(xm // 2, 0)[0])
+        self.assertEqual(flat.tilt_xy(0, 3000), (0, 30))
+        self.assertEqual(up.tilt_xy(0, 3000), (30, 0))
+        self.assertEqual(up.tilt_xy(3000, 0), (0, -30))
+        # the screen-fraction view of the pen (previews, mask, panels) does not change
+        self.assertEqual(up.oriented(*up.uv(xm, 0)), flat.oriented(*flat.uv(xm, 0)))
+        # and the shape fitted to the display is the held one
+        self.assertAlmostEqual(up.held_aspect(), 1 / flat.held_aspect())
+
     def test_paper_pro_bogus_resolution_ignored(self):
         # values read from a real Paper Pro (kernel 6.12.49 imx8mm-ferrari) on 2026-10-27
         m = mapper()
