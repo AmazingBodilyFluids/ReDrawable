@@ -476,6 +476,7 @@ Window {
     readonly property real kbRowY: 100
     readonly property real kbRowH: 120
     readonly property real kbM: 20
+    readonly property real kbPadBtnH: 130   // the pad's button strip: 14 mm on the Paper Pro
     onImodeChanged: { kbReset(); refreshScreen() }
     function modeTabShown() { return mode === "ink" }
     function modeTabHit(p) {
@@ -576,7 +577,7 @@ Window {
     property var kb: kbLayout(fw, fh, imode)
     function kbLayout(W, H, im) {
         var M = kbM, top = kbRowY + kbRowH + M, keys = [], pad
-        if (im !== "hybrid") return {keys: [], pad: null, rowY: kbRowY, kx: 0, ky: 0, u: 1, rh: 1, sl: null, sr: null}
+        if (im !== "hybrid") return {keys: [], pad: null, pbl: null, pbr: null, rowY: kbRowY, kx: 0, ky: 0, u: 1, rh: 1, sl: null, sr: null}
         var kw = W - 2 * M, u = kw / 15, land = W > H
         var rh = land ? u : Math.round(u * 1.1)
         // landscape: the top row at the top edge and the keys right under it (Ted: no gap);
@@ -599,14 +600,18 @@ Window {
             rowY = ky - kbRowH
             pad = {x: tabS, y: M, w: W - tabS - M, h: rowY - 2 * M}   // the media column keeps the left edge
         }
+        // the left and right mouse buttons (Ted): a strip under the pad, held while a finger rests on it
+        pad.h -= kbPadBtnH
+        var pbl = {x: pad.x, y: pad.y + pad.h, w: pad.w / 2, h: kbPadBtnH}
+        var pbr = {x: pad.x + pad.w / 2, y: pad.y + pad.h, w: pad.w / 2, h: kbPadBtnH}
         // stickers (Ted): pictures either side of the pad, landscape only; the media column keeps
         // the left edge and the bottom-right buttons stay clear
         var sl = null, sr = null
         if (land) {
-            sl = {x: tabS + M, y: pad.y, w: pad.x - M - (tabS + M), h: pad.h}
+            sl = {x: tabS + M, y: pad.y, w: pad.x - M - (tabS + M), h: pad.h + kbPadBtnH}
             sr = {x: pad.x + pad.w + M, y: pad.y, w: W - M - (pad.x + pad.w + M), h: H - tabS - M - pad.y}
         }
-        return {keys: keys, pad: pad, rowY: rowY, kx: M, ky: ky, u: u, rh: rh, sl: sl, sr: sr}
+        return {keys: keys, pad: pad, pbl: pbl, pbr: pbr, rowY: rowY, kx: M, ky: ky, u: u, rh: rh, sl: sl, sr: sr}
     }
     function kbKeyAt(p) {
         var k = kb.keys
@@ -621,6 +626,20 @@ Window {
         return i >= 0 && i < row.length ? i : -1
     }
     function inPad(p) { var d = kb.pad; return d !== null && p.x >= d.x && p.x < d.x + d.w && p.y >= d.y && p.y < d.y + d.h }
+    function padBtnAt(p) {  // "left" / "right": the button area under the pad at p, or ""
+        var l = kb.pbl, r = kb.pbr
+        if (l && p.x >= l.x && p.x < l.x + l.w && p.y >= l.y && p.y < l.y + l.h) return "left"
+        if (r && p.x >= r.x && p.x < r.x + r.w && p.y >= r.y && p.y < r.y + r.h) return "right"
+        return ""
+    }
+    property var padBtn: ({})      // "left" / "right" -> fingers resting on that button area (the PC holds the button)
+    function padBtnAdd(n, d) {
+        var b = Object.assign({}, padBtn), was = b[n] || 0, now = Math.max(0, was + d)   // a new object, so the bindings see the change
+        if (now) b[n] = now; else delete b[n]
+        padBtn = b
+        if (!was && now) act("padbtn " + n + " 1")
+        else if (was && !now) act("padbtn " + n + " 0")
+    }
     property var kbHeld: ({})      // modifier name -> {n: fingers on it, used: a key fired while held}
     property var kbLocked: ({})    // modifier name -> true: tapped on its own, down until the next key
     property bool kbCaps: false
@@ -632,6 +651,8 @@ Window {
     function kbReset() {
         for (var m in kbHeld) act("key " + m + " 0")
         for (var l in kbLocked) if (!kbHeld[l]) act("key " + l + " 0")
+        for (var pb in padBtn) act("padbtn " + pb + " 0")
+        padBtn = ({})
         kbHeld = ({}); kbLocked = ({}); kbTouch = ({}); padPts = ({}); padPalms = 0; kbDown = ({})
         kbRepeatTimer.stop(); kbRepeatKey = -1; kbRepeatBar = ""
         sendPad()
@@ -650,6 +671,12 @@ Window {
     }
     function kbPress(id, p, size, pen) {
         var t = kbTouch
+        var pbn = pen ? "" : padBtnAt(p)
+        if (pbn !== "" && !(palmSize > 0 && size > palmSize * 1.5)) {  // a thumb lies flatter than a fingertip: more room than the palm limit
+            t[id] = {pbtn: pbn}; kbTouch = t
+            padBtnAdd(pbn, 1)
+            return   // the button is down until this finger lifts, wherever it slides
+        }
         if (!pen && palmSize > 0 && size > palmSize) {  // palm: decided at touch-down only, so a pad drag never turns into one
             t[id] = {palm: true}; kbTouch = t
             if (inPad(p)) { padPalms++; sendPad() }
@@ -705,6 +732,7 @@ Window {
         var t = kbTouch, g = t[id]
         delete t[id]; kbTouch = t
         if (!g) return
+        if (g.pbtn !== undefined) { padBtnAdd(g.pbtn, -1); return }
         if (g.palm) { if (padPalms > 0 && inPad(p)) { padPalms--; sendPad() } return }
         if (g.bar !== undefined) {
             if (kbRepeatBar === g.bar) { kbRepeatTimer.stop(); kbRepeatBar = "" }
@@ -1852,6 +1880,15 @@ Window {
                 x: win.kb.pad ? win.kb.pad.x + 5 : 0; y: win.kb.pad ? win.kb.pad.y + 5 : 0
                 width: win.kb.pad ? win.kb.pad.w - 10 : 0; height: win.kb.pad ? win.kb.pad.h - 10 : 0
                 radius: 22; color: "white"; border.color: "black"; border.width: 3; antialiasing: false
+            }
+            Repeater {  // the pad's left and right mouse buttons
+                model: win.kb.pad !== null ? ["left", "right"] : []
+                Rectangle {
+                    property var r: modelData === "left" ? win.kb.pbl : win.kb.pbr
+                    property bool on: win.kbHi && !!win.padBtn[modelData]
+                    x: r ? r.x + 5 : 0; y: r ? r.y + 5 : 0; width: r ? r.w - 10 : 0; height: r ? r.h - 10 : 0
+                    radius: 22; color: on ? "black" : "white"; border.color: "black"; border.width: 3; antialiasing: false
+                }
             }
             Repeater {  // stickers beside the pad
                 model: ["left", "right"]

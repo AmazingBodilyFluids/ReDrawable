@@ -625,7 +625,7 @@ function tag(ctx, text, x, y, col, right, bottom) {
 // Hybrid mode: the keyboard and touchpad the tablet shows, drawn from the same numbers as the tablet's
 // kbLayout (tablet/companion/companion_qml.cpp; screen 2160x1620, keep the two in step).
 const Hybrid = {
-  M: 20, ROW_H: 120, TAB: 84,
+  M: 20, ROW_H: 120, TAB: 84, PAD_BTN: 130,
   TOP: ["esc", "f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "f11", "f12", "printscreen", "insert", "delete", "rotate"],
   TOP_LABEL: { esc: "Esc", printscreen: "PrtSc", insert: "Ins", delete: "Del", rotate: "⟳" },
   BAR: ["volumeup", "volumedown", "volumemute", "playpause"],
@@ -674,9 +674,12 @@ const Hybrid = {
     let pad;
     if (land) { const py = ky + 5 * rh + M, pw = Math.min(W * 0.5, 1100); pad = { x: (W - pw) / 2, y: py, w: pw, h: H - M - py }; }
     else pad = { x: this.TAB, y: M, w: W - this.TAB - M, h: rowY - 2 * M };
+    pad.h -= this.PAD_BTN;   // the left and right mouse buttons, under the pad (held while a finger rests there)
     out.push(Object.assign(pad, { t: "", n: "pad", k: "pad" }));
+    out.push({ x: pad.x, y: pad.y + pad.h, w: pad.w / 2, h: this.PAD_BTN, t: "", n: "padleft", k: "pbtn" });
+    out.push({ x: pad.x + pad.w / 2, y: pad.y + pad.h, w: pad.w / 2, h: this.PAD_BTN, t: "", n: "padright", k: "pbtn" });
     if (land) {  // stickers: the space either side of the pad (left of it the media column, right the bottom buttons)
-      out.push({ x: this.TAB + M, y: pad.y, w: pad.x - M - (this.TAB + M), h: pad.h, t: "", n: "left", k: "sticker" });
+      out.push({ x: this.TAB + M, y: pad.y, w: pad.x - M - (this.TAB + M), h: pad.h + this.PAD_BTN, t: "", n: "left", k: "sticker" });
       out.push({ x: pad.x + pad.w + M, y: pad.y, w: W - M - (pad.x + pad.w + M), h: H - this.TAB - M - pad.y, t: "", n: "right", k: "sticker" });
     }
     return { W, H, boxes: out };

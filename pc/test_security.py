@@ -52,6 +52,37 @@ class KeyGate(unittest.TestCase):
         e.tablet_action("keytap a")
         self.assertEqual(e.sent, [])
 
+    def pad_engine(self, mode):
+        import touchpad
+        e = bare_engine({"input_mode": mode})
+        ev = []
+        out = types.SimpleNamespace(button=lambda n, d: ev.append((n, d)), move=lambda x, y: None, wheel=lambda n: None)
+        e.touchpad = touchpad.TouchPad(out)
+        return e, ev
+
+    def test_pad_buttons_only_in_hybrid(self):
+        e, ev = self.pad_engine("tablet")
+        e.tablet_action("padbtn left 1")
+        self.assertEqual(ev, [])
+        e, ev = self.pad_engine("hybrid")
+        for line in ("padbtn left 1", "padbtn middle 1", "padbtn right 2", "padbtn left", "padbtn right 1 1"):
+            e.tablet_action(line)
+        self.assertEqual(ev, [("left", True)])              # only left|right and 0|1 are taken
+        e.tablet_action("padbtn left 0")
+        self.assertEqual(ev, [("left", True), ("left", False)])
+
+    def test_held_pad_button_is_let_go_when_the_screen_changes(self):
+        for end in (lambda e: e.tablet_action("kbturn 1"), lambda e: core.Engine.set(e, "input_mode", "tablet"),
+                    lambda e: e.on_disconnected(None)):
+            e, ev = self.pad_engine("hybrid")
+            e.lock, e.save, e.refresh_mapper, e.sync_companion = threading.RLock(), lambda: None, lambda: None, lambda: None
+            e.tablet_action("padbtn right 1")
+            try:
+                end(e)
+            except (AttributeError, KeyError, TypeError):
+                pass   # the bare engine lacks what follows the release in this path
+            self.assertEqual(ev, [("right", True), ("right", False)])
+
     def test_hybrid_types(self):
         e = bare_engine({"input_mode": "hybrid"})
         e.swipe_space = False

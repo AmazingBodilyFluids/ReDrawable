@@ -671,9 +671,10 @@ def ensure_app_key():
         return f.read().strip()
 
 
-# Actions that type what the tablet says (the Hybrid keyboard and swipe typing). Panel buttons and
-# gestures are different: they only ever press what the PC's own settings assign to them.
-KEYBOARD_ACTIONS = ("key", "keytap", "swipe", "swipepick")
+# Actions that type what the tablet says (the Hybrid keyboard and swipe typing) or hold a mouse
+# button (the areas under its touchpad). Panel buttons and gestures are different: they only ever
+# press what the PC's own settings assign to them.
+KEYBOARD_ACTIONS = ("key", "keytap", "swipe", "swipepick", "padbtn")
 
 
 class Companion:
@@ -1168,6 +1169,8 @@ class Engine:
         out["gev"] = [[n, g] for n, at, g in list(self.gestures_seen) if now - at < 3]
         if self.cfg.get("input_mode") == "hybrid":  # keys held, or tapped in the last 0.4 s
             out["keys"] = [k for k, (at, held) in list(self.kb_seen.items()) if (held and k in self.keys.held) or now - at < 0.4]
+            if self.touchpad:  # the pad's button areas, while held
+                out["keys"] += ["pad" + n for n in sorted(self.touchpad.held)]
         w = self.worker
         s = w.latest if w else None
         # the reports in between, thinned to what a picture needs: [p, q, pressure 0..1024 (0 = hover), tilt x, tilt y]
@@ -1251,6 +1254,7 @@ class Engine:
                 self.keys.release_all()  # keys held on the keyboard screen end with it
                 if self.touchpad:
                     self.touchpad.mute()
+                    self.touchpad.release_holds()
             if key == "touchpad_speed":
                 val = max(0.2, min(3.0, float(val)))
             if key == "pad_gestures" and val not in ("mixed", "drawing", "windows"):
@@ -2006,6 +2010,8 @@ class Engine:
             self.set("input_mode", arg)
         elif name == "kbturn":  # the rotate button on the keyboard / touchpad screens
             self.keys.release_all()
+            if self.touchpad:
+                self.touchpad.release_holds()
             with self.lock:
                 self.cfg["kb_turn"] = arg == "1"
                 self.save()
@@ -2021,6 +2027,10 @@ class Engine:
                 self.cfg["swipe_type"] = arg == "1"
                 self.save()
             self.changed()
+            return
+        elif name == "padbtn":  # a finger on (1) or off (0) the left / right area under Hybrid's touchpad
+            if len(parts) == 3 and arg in ("left", "right") and parts[2] in ("0", "1") and self.make_touchpad():
+                self.touchpad.hold(arg, parts[2] == "1")
             return
         elif name == "key" and len(parts) == 3:  # the keyboard screen's Shift / Ctrl / Alt / Win: down 1, up 0
             self.kb_seen[arg] = [time.time(), parts[2] == "1"]
@@ -2646,6 +2656,8 @@ class Engine:
         self.companion.chan = None
         self.mouse.end()
         self.keys.release_all()  # never leave Ctrl/Alt/Shift/Space (or a pan drag) held down
+        if self.touchpad:
+            self.touchpad.release_holds()  # nor a mouse button from the pad's button areas
         if worker is self.worker:
             self.output_on = False
             self.cal = None
@@ -3076,13 +3088,18 @@ class Engine:
             return
         self.tablet_action(name)
 
-    def on_touchpad(self, live, pts):
+    def make_touchpad(self):
         if self.touchpad is None:
             try:
                 self.touchpad = touchpad.TouchPad(touchpad.make_pointer())
             except OSError as ex:
                 self.set_status("error", f"Touchpad mode isn't available: {ex}")
-                return
+                return False
+        return True
+
+    def on_touchpad(self, live, pts):
+        if not self.make_touchpad():
+            return
         self.touchpad.speed = float(self.cfg.get("touchpad_speed", 1.0))
         self.touchpad.flip = self.cfg.get("pad_scroll") == "down"
         self.touchpad.gesture = self.pad_gesture

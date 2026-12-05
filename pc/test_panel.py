@@ -97,6 +97,7 @@ def bare_engine(cfg=None):
     e.last_action = None
     e.gestures_seen, e.gestures_n = collections.deque(maxlen=64), 0
     e.kb_seen = {}
+    e.touchpad = None
     e.mapper = None
     e.changed = lambda: None
     e.settings = []
@@ -1272,6 +1273,66 @@ class TouchPadMode(unittest.TestCase):
         self.t = [0.0]
         out = FakePointer()
         return touchpad.TouchPad(out, clock=lambda: self.t[0]), out
+
+    # ---- the left / right button areas under Hybrid's pad (Ted, 2026-12-05: click and hold, click and drag)
+    def test_button_area_holds_while_another_finger_drags(self):
+        p, out = self.pad()
+        p.hold("left", True)                       # a finger rests on the left area
+        p.update({"a": (100, 100)})
+        self.t[0] = 0.05
+        p.update({"a": (140, 120)})                # another moves on the pad: a drag
+        self.t[0] = 0.5
+        p.update({})                               # that finger lifts: the button is still down
+        self.assertEqual(out.ev, [("left", True), ("move", 40, 20)])
+        p.hold("left", False)
+        self.assertEqual(out.ev[-1], ("left", False))
+
+    def test_tap_on_the_pad_does_not_click_while_a_button_is_held(self):
+        # its click would let the held button go
+        p, out = self.pad()
+        p.hold("right", True)
+        p.update({"a": (100, 100)})
+        self.t[0] = 0.05
+        p.update({})
+        self.assertEqual(out.ev, [("right", True)])
+        p.hold("right", False)
+        self.t[0] = 1.0
+        p.update({"a": (100, 100)})
+        self.t[0] = 1.05
+        p.update({})                               # released: taps click again
+        self.assertEqual(out.ev[-2:], [("left", True), ("left", False)])
+
+    def test_button_area_presses_once_and_ignores_other_names(self):
+        p, out = self.pad()
+        p.hold("left", True); p.hold("left", True); p.hold("middle", True); p.hold("right", False)
+        self.assertEqual(out.ev, [("left", True)])
+        p.hold("right", True)
+        p.release_holds()
+        self.assertEqual(out.ev[1:], [("right", True), ("left", False), ("right", False)])
+        self.assertEqual(p.held, set())
+        p.release_holds()                          # nothing held: nothing sent
+        self.assertEqual(len(out.ev), 4)
+
+    def test_pen_or_palm_does_not_drop_a_held_button(self):
+        p, out = self.pad()
+        p.hold("left", True)
+        p.update({"a": (100, 100)})
+        p.mute()
+        self.assertEqual(out.ev, [("left", True)])
+        p.close()                                  # the app closing does
+        self.assertEqual(out.ev[-1], ("left", False))
+
+    def test_button_area_takes_over_a_tap_drag(self):
+        p, out = self.pad()
+        p.update({"a": (100, 100)}); self.t[0] = 0.05; p.update({})          # tap
+        self.t[0] = 0.15
+        p.update({"a": (100, 100)}); self.t[0] = 0.2; p.update({"a": (140, 100)})   # touch again and drag
+        p.hold("left", True)                       # left is already down: no second press
+        self.t[0] = 0.6
+        p.update({})                               # the pad finger lifts: the area still holds it
+        self.assertEqual([e for e in out.ev if e[0] == "left"], [("left", True), ("left", False), ("left", True)])
+        p.hold("left", False)
+        self.assertEqual(out.ev[-1], ("left", False))
 
     def test_one_finger_moves_relative(self):
         p, out = self.pad()
