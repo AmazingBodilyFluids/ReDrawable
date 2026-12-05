@@ -13,9 +13,15 @@ script:
   - mkdir -p AppDir/usr/share/redrawable AppDir/usr/share/icons/hicolor/256x256/apps
   - cp -r pc tablet AppDir/usr/share/redrawable/
   - rm -rf AppDir/usr/share/redrawable/pc/__pycache__ AppDir/usr/share/redrawable/pc/test_*.py
+  # not part of the app: the keyboard feel test, and files a run from the checkout leaves behind
+  - rm -rf AppDir/usr/share/redrawable/tablet/keytest AppDir/usr/share/redrawable/pc/rmtablet.json* AppDir/usr/share/redrawable/pc/penmask-* AppDir/usr/share/redrawable/pc/trace-* AppDir/usr/share/redrawable/pc/sticker-*
   - cp pc/icons/redrawable.png AppDir/usr/share/icons/hicolor/256x256/apps/redrawable.png
   # built by Ubuntu 22.04's own Python 3.10, the same one that goes into the AppImage
-  - python3 -m pip install --no-cache-dir --target AppDir/usr/lib/python3/dist-packages "pywebview==6.2.1" "paramiko>=3.4"
+  # every package pinned and hash-checked; proxy_tools (source only) is built with Ubuntu's own setuptools
+  - python3 -m pip install --no-cache-dir --require-hashes --no-build-isolation --target AppDir/usr/lib/python3/dist-packages -r pc/requirements-linux.lock
+  # the licence, and the notices for what is in this package (made from the packages just installed)
+  - cp LICENSE AppDir/usr/share/redrawable/
+  - python3 pc/notices.py --site AppDir/usr/lib/python3/dist-packages --package appimage --out AppDir/usr/share/redrawable/THIRD-PARTY-NOTICES.md
 
 AppDir:
   path: ./AppDir
@@ -32,7 +38,7 @@ AppDir:
     allow_unauthenticated: false
     sources:
       - sourceline: deb http://archive.ubuntu.com/ubuntu/ jammy main universe
-        key_url: http://keyserver.ubuntu.com/pks/lookup?op=get&search=0x871920D1991BC93C
+        key_url: https://keyserver.ubuntu.com/pks/lookup?op=get&search=0x871920D1991BC93C
       - sourceline: deb http://archive.ubuntu.com/ubuntu/ jammy-updates main universe
       - sourceline: deb http://archive.ubuntu.com/ubuntu/ jammy-security main universe
     include:
@@ -67,6 +73,8 @@ AppDir:
   # don't see, so the path itself is rewritten to one of the same length relative to the working
   # directory ("/usr/lib" -> "usr//lib"); app.py changes into $APPDIR before the window starts.
   after_bundle:
+    # of each Ubuntu package's documentation only its copyright file stays: the licences travel with the binaries
+    - find AppDir/usr/share/doc -type f ! -name copyright -delete; find AppDir/usr/share/doc -type l -delete; find AppDir/usr/share/doc -mindepth 1 -type d -empty -delete; true
     - sed -i -e 's|/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1|usr//lib/x86_64-linux-gnu/webkit2gtk-4.1|g' AppDir/usr/lib/x86_64-linux-gnu/libwebkit2gtk-4.1.so.0*
     - grep -c 'usr//lib/x86_64-linux-gnu/webkit2gtk-4.1' AppDir/usr/lib/x86_64-linux-gnu/libwebkit2gtk-4.1.so.0*
 
@@ -82,7 +90,6 @@ AppDir:
     include: []
     exclude:
       - usr/share/man
-      - usr/share/doc
       - usr/share/lintian
       - usr/share/locale
       - usr/lib/python3/dist-packages/**/__pycache__

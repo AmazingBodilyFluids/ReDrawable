@@ -358,6 +358,14 @@ class Api:
     def delete_trace(self, tid):
         self._engine.delete_trace(tid)
 
+    def licences(self):
+        """Settings > About > Licences: the app's own licence and the notices for what it ships with."""
+        import notices
+        try:
+            return {"licence": notices.licence_text(), "notices": notices.shipped_notices(), "summary": notices.summary()}
+        except Exception as ex:
+            return {"licence": notices.licence_text(), "notices": f"The notices could not be read: {ex}", "summary": []}
+
     def open_url(self, url):
         if url.startswith("https://"):
             import webbrowser

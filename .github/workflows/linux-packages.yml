@@ -13,18 +13,18 @@ jobs:
   tests:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - run: python3 -m pip install --user paramiko
-      - run: cd pc && python3 -m unittest test_shapes test_rmtablet test_panel test_linux
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - run: python3 -m pip install --user --require-hashes -r pc/requirements-linux.lock
+      - run: cd pc && python3 -m unittest test_shapes test_rmtablet test_panel test_linux test_security
 
   flatpak:
     runs-on: ubuntu-24.04
     container:
       image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-48
-      options: --privileged
+      options: --privileged   # flatpak-builder's sandbox needs it inside a container; the job holds no secrets
     steps:
-      - uses: actions/checkout@v4
-      - uses: flatpak/flatpak-github-actions/flatpak-builder@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: flatpak/flatpak-github-actions/flatpak-builder@79327416609af08178ad73b352877e51450790b3  # v6.8
         with:
           bundle: ReDrawable-0.15.0.flatpak
           manifest-path: linux/flatpak/io.github.amazingbodilyfluids.ReDrawable.yml
@@ -34,7 +34,7 @@ jobs:
   appimage:
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: appimage-builder
         run: |
           sudo apt-get update
@@ -45,6 +45,11 @@ jobs:
           ls -la AppDir/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1
           readelf -l AppDir/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitNetworkProcess | grep -i interpreter || true
           ls -la AppDir/runtime/default AppDir/runtime/compat AppDir/lib64 || true
+          # the licence, the notices and each Ubuntu package's copyright file are in the package; test leftovers are not
+          test -s AppDir/usr/share/redrawable/LICENSE
+          grep -q "^| paramiko " AppDir/usr/share/redrawable/THIRD-PARTY-NOTICES.md
+          test -s AppDir/usr/share/doc/libwebkit2gtk-4.1-0/copyright
+          test ! -e AppDir/usr/share/redrawable/tablet/keytest
       - name: Start it once (headless) to catch missing libraries
         run: |
           # a desktop's own graphics drivers (the AppImage uses the host's, like on a real PC)
@@ -61,7 +66,7 @@ jobs:
           xvfb-run -a ./smoke.sh | tee windows.txt
           tail -n 60 run.log squashfs-root/usr/share/redrawable/pc/redrawable.log ~/.config/ReDrawable/redrawable.log || true
           grep -q '"ReDrawable": ("redrawable"' windows.txt
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: ReDrawable-0.15.0-x86_64.AppImage
           path: ReDrawable-0.15.0-x86_64.AppImage

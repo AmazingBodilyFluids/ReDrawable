@@ -106,6 +106,31 @@ function status() {
     text: S.cfg.wifi && S.cfg.wifi_host ? `Plug in the cable, or press Connect to use Wi-Fi (${S.cfg.wifi_host}).` : "Plug in the USB cable and unlock the tablet." };
 }
 
+// ------------------------------------------------------------------ about
+
+const RELEASES_URL = "https://github.com/AmazingBodilyFluids/ReDrawable/releases";
+async function openLicences() {
+  const box = $("#lic");
+  box.classList.add("on");
+  $("#licText").textContent = "Reading…";
+  const r = await api().licences();
+  const list = $("#licList");
+  list.textContent = "";
+  for (const [name, lic] of [["ReDrawable", "MIT"]].concat(r.summary || [])) {
+    const a = document.createElement("div"), b = document.createElement("span");
+    a.textContent = name; b.textContent = lic;
+    list.append(a, b);
+  }
+  $("#licText").textContent = (r.licence || "").trim() + "\n\n" + "=".repeat(72) + "\n\n" + (r.notices || "");
+  $("#licClose").focus();
+}
+window.addEventListener("DOMContentLoaded", () => {
+  $("#licBtn").onclick = openLicences;
+  $("#relBtn").onclick = () => api().open_url(RELEASES_URL);
+  $("#licClose").onclick = () => $("#lic").classList.remove("on");
+  $("#lic").addEventListener("keydown", e => { if (e.key === "Escape") $("#lic").classList.remove("on"); });
+});
+
 // ------------------------------------------------------------------ questions
 
 // One small card for the two things the app must not decide alone: a tablet with an unknown SSH

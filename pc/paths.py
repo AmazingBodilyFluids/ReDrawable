@@ -48,10 +48,28 @@ def migrate(old, new):
         print(f"couldn't carry settings over from {old}: {ex}", flush=True)
 
 
+def flatpak():
+    return bool(os.environ.get("FLATPAK_ID")) or os.path.exists("/.flatpak-info")
+
+
 def app_key():
+    """The app's own SSH key. Portable and Flatpak: with the settings, so a portable folder
+    carries it and the Flatpak sandbox needs no access to ~/.ssh. Otherwise ~/.ssh, as before."""
+    home_key = os.path.join(os.path.expanduser("~"), ".ssh", "rmtablet_ed25519")
     if portable():
         return os.path.join(data_dir(), "rmtablet_ed25519")
-    return os.path.join(os.path.expanduser("~"), ".ssh", "rmtablet_ed25519")
+    if flatpak():
+        key = os.path.join(data_dir(), "rmtablet_ed25519")
+        if not os.path.exists(key) and os.path.exists(home_key):  # an older Flatpak that could still see ~/.ssh
+            import shutil
+            try:
+                for ext in ("", ".pub"):
+                    shutil.copy2(home_key + ext, key + ext)
+                os.chmod(key, 0o600)
+            except OSError:
+                pass
+        return key
+    return home_key
 
 
 def log_dir():

@@ -1,0 +1,55 @@
+# Builds the Windows installer and portable zip as workflow artifacts whenever the build recipe or
+# its inputs change, and runs the unit tests on Windows. It never touches a release: release.yml
+# makes the draft, publish.yml publishes it.
+name: Windows build check
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ["installer/**", "pc/requirements*", "pc/notices.py", ".github/workflows/windows-check.yml"]
+  push:
+    branches: ["claude/**"]
+    paths: ["installer/**", "pc/requirements*", "pc/notices.py", ".github/workflows/windows-check.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: Unit tests
+        shell: pwsh
+        run: |
+          python -m pip install --disable-pip-version-check --require-hashes --only-binary ":all:" -r pc/requirements-build.lock
+          python -m pip install --disable-pip-version-check --require-hashes --no-build-isolation -r pc/requirements-windows.lock
+          cd pc; python -m unittest test_shapes test_rmtablet test_panel test_security
+      - name: Inno Setup
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+      - name: Build installer and portable zip
+        shell: pwsh
+        run: .\installer\build.ps1
+      - name: What is in the package
+        shell: pwsh
+        run: |
+          $app = "installer\build\portable\ReDrawable"
+          foreach ($f in "LICENSE", "THIRD-PARTY-NOTICES.md", "pc\app.py", "runtime\python\ReDrawable.exe") {
+            if (-not (Test-Path (Join-Path $app $f))) { throw "missing from the package: $f" }
+          }
+          Select-String -Path (Join-Path $app "THIRD-PARTY-NOTICES.md") -Pattern '^\| ' | ForEach-Object { $_.Line }
+          $sp = Join-Path $app "runtime\python\Lib\site-packages"
+          Get-ChildItem $sp -Directory | Select-Object -ExpandProperty Name
+          if (Get-ChildItem $sp | Where-Object { $_.Name -match '^(pip|setuptools|wheel)([-_.]|$)' }) { throw "build tools left in the package" }
+          # the bundled runtime must still start the parts it needs, without the build tools
+          & (Join-Path $app "runtime\python\python.exe") -c "import webview, paramiko, clr_loader; import webview.platforms.winforms; print('runtime imports ok')"
+          if ($LASTEXITCODE) { throw "the packaged runtime can't import what the app needs" }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: windows-check
+          retention-days: 14
+          path: |
+            installer/dist/ReDrawable-Setup-*.exe
+            installer/dist/ReDrawable-Portable-*.zip

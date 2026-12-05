@@ -1,13 +1,15 @@
 # Builds every download for a release and puts them on a DRAFT GitHub release: the Windows installer
 # and portable zip (installer/build.ps1), the Linux AppImage and Flatpak (linux-packages.yml).
 # A draft is visible only to the repository's owners; publishing it stays a manual step after testing.
+# The draft records the commit it was built from (its target), and publish.yml refuses to publish
+# unless main is exactly that commit: what gets tagged is what was built and tested.
 name: Release draft
 
 on:
   workflow_dispatch:
   push:  # a dispatch needs the file on main; from a test branch the notes file starts it
     branches: ["claude/**"]
-    paths: ["docs/release-notes-*.md", ".github/workflows/release.yml"]
+    paths: ["docs/release-notes-*.md"]  # only the notes: an edit to this file must not rebuild a draft by itself
 
 permissions:
   contents: write
@@ -19,13 +21,13 @@ jobs:
   windows:
     runs-on: windows-2022
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Unit tests
-        continue-on-error: true  # reported, but a Windows-only test quirk shouldn't stop the build
         shell: pwsh
         run: |
-          python -m pip install --disable-pip-version-check paramiko
-          cd pc; python -m unittest test_shapes test_rmtablet test_panel
+          python -m pip install --disable-pip-version-check --require-hashes --only-binary ":all:" -r pc/requirements-build.lock
+          python -m pip install --disable-pip-version-check --require-hashes --no-build-isolation -r pc/requirements-windows.lock
+          cd pc; python -m unittest test_shapes test_rmtablet test_panel test_security
       - name: Inno Setup
         shell: pwsh
         run: |
@@ -33,7 +35,7 @@ jobs:
       - name: Build installer and portable zip
         shell: pwsh
         run: .\installer\build.ps1
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: windows
           path: |
@@ -44,8 +46,8 @@ jobs:
     needs: [linux, windows]
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
           path: dl
       - name: Create or update the draft
@@ -55,7 +57,7 @@ jobs:
           V=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' pc/version.py)
           mkdir out
           find dl -type f \( -name '*.exe' -o -name '*.zip' -o -name '*.AppImage' -o -name '*.flatpak' \) -exec cp {} out/ \;
-          (cd out && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt)
+          (cd out && sha256sum * > SHA256SUMS.txt && echo "built from $GITHUB_SHA" && cat SHA256SUMS.txt)
           NOTES=docs/release-notes-$V.md
           [ -f "$NOTES" ] || { echo "missing $NOTES"; exit 1; }
           if gh release view "v$V" >/dev/null 2>&1; then

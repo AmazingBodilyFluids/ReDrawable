@@ -319,7 +319,9 @@
                 <svg class="chev" viewBox="0 0 12 12"><path d="M3 4.5l3 3 3-3"/></svg></summary>
               <div class="themes" id="themes" role="radiogroup" aria-label="Theme"></div>
             </details>
-            <div class="opt"><div class="tx" data-tip="For reMarkable Paper Pro; Paper Pro Move, rM2 and rM1 in beta. Not affiliated with reMarkable AS."><div class="t1">About</div><div class="t2">ReDrawable <span id="appVersion"></span></div></div></div>
+            <div class="opt"><div class="tx" data-tip="For reMarkable Paper Pro; Paper Pro Move, rM2 and rM1 in beta. Not affiliated with reMarkable AS."><div class="t1">About</div><div class="t2">ReDrawable <span id="appVersion"></span> · MIT</div></div>
+              <span class="row"><button class="btn ghost" id="licBtn" data-tip="This app's licence, and what it ships with from others">Licences</button>
+              <button class="btn" id="relBtn" data-tip="Opens the releases page in your browser. The app never checks for versions by itself.">Releases ↗</button></span></div>
           </div>
         </div>
         <div class="pane home-preview log-pane">
@@ -369,6 +371,15 @@
     <h3 id="askTitle"></h3>
     <div class="ask-rows" id="askRows"></div>
     <div class="ask-acts"><button class="btn ghost" id="askNo"></button><button class="btn acc" id="askYes"></button></div>
+  </div>
+</div>
+
+<!-- LICENCES -->
+<div class="overlay ask" id="lic" role="dialog" aria-modal="true" aria-labelledby="licTitle">
+  <div class="ask-card lic-card">
+    <div class="lic-head"><h3 id="licTitle">Licences</h3><button class="btn ghost" id="licClose">Close</button></div>
+    <div class="lic-list" id="licList"></div>
+    <pre class="lic-text" id="licText" tabindex="0"></pre>
   </div>
 </div>
 

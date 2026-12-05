@@ -6,7 +6,8 @@
 
 .DESCRIPTION
   1. Downloads the embeddable CPython into installer\build\runtime\python, enables site-packages
-     and pip-installs pc\requirements.txt into it.
+     and installs pc\requirements-windows.lock into it (every package pinned and hash-checked).
+     pip runs from its wheel and is never installed; the build tools are removed afterwards.
   2. Copies pythonw.exe as "ReDrawable.exe" with the app's icon and name (rcedit), so Task
      Manager and the taskbar don't say "Python".
   3. Downloads the WebView2 Evergreen bootstrapper (setup runs it only if WebView2 is missing).
@@ -15,6 +16,11 @@
   5. Zips a portable copy: a small launcher exe (launcher.cs, compiled with the C# compiler
      that ships with Windows), the app, the runtime and a portable.txt marker.
   6. Compiles redrawable.iss with Inno Setup 6 (ISCC).
+
+  Every download is one fixed version, checked against the SHA-256 written in this file before
+  it is used ($Inputs below). The WebView2 bootstrapper has no fixed version: its Microsoft
+  signature is checked instead. To take a newer Python, pip or rcedit, change the version and the
+  hash together (the hash from the publisher's own page, not from the downloaded file).
 
   Based on Kallisti's Case Manager\Build recipe. Downloads in steps 1-3 are skipped when already
   done; -Clean starts over.
@@ -27,6 +33,7 @@
 
 param(
     [string]$PyVersion = "3.13.15",
+    [string]$PySha256 = "d1f04d990aee1253d8569e8e5104e30fa9f5fa830899f14843448872d936a2cf",
     [switch]$Clean,
     [switch]$SkipSetup
 )
@@ -58,11 +65,31 @@ if ($Clean -and (Test-Path $Build)) {
 }
 New-Item -ItemType Directory -Force -Path $PyDir, $Prereqs, $Tools, $Dist | Out-Null
 
-function Download($url, $out) {
+# What the build downloads and runs. Sources of the hashes:
+#   Python: the "SHA-256 checksum" column on https://www.python.org/downloads/release/python-31315/
+#   pip:    https://pypi.org/project/pip/26.3/#files
+#   rcedit: v2.0.0 on https://github.com/electron/rcedit/releases (hash of the release asset, taken 2026-12-05)
+$Inputs = @{
+    Python = @{ Url = "https://www.python.org/ftp/python/$PyVersion/python-$PyVersion-embed-amd64.zip"; Sha256 = $PySha256 }
+    Pip    = @{ Url = "https://files.pythonhosted.org/packages/07/25/ee8c38ae72d66b844ce8eb9711ba905dba21ca1a8a0c960057c41cd23337/pip-26.3-py3-none-any.whl"
+                Sha256 = "f3b60b20ffaadd4415ed7957212a38ac63fa4c5fa375bd0f4a797777940fad13" }
+    Rcedit = @{ Url = "https://github.com/electron/rcedit/releases/download/v2.0.0/rcedit-x64.exe"
+                Sha256 = "3e7801db1a5edbec91b49a24a094aad776cb4515488ea5a4ca2289c400eade2a" }
+}
+
+function Download($url, $out, $sha256) {
+    # A file from an earlier run is checked again too: the hash is what makes it trusted, not its name.
     if (-not (Test-Path $out)) {
         Write-Host "Downloading $url"
         Invoke-WebRequest -Uri $url -OutFile "$out.part"
         Move-Item -Force "$out.part" $out
+    }
+    if ($sha256) {
+        $got = (Get-FileHash -Algorithm SHA256 $out).Hash.ToLower()
+        if ($got -ne $sha256.ToLower()) {
+            Remove-Item -Force $out
+            throw "SHA-256 mismatch for $url`n  expected $sha256`n  got      $got`nThe file was deleted. Nothing from it was run."
+        }
     }
 }
 
@@ -70,7 +97,7 @@ function Download($url, $out) {
 $py = Join-Path $PyDir "python.exe"
 if (-not (Test-Path $py)) {
     $zip = Join-Path $Build "python-$PyVersion-embed-amd64.zip"
-    Download "https://www.python.org/ftp/python/$PyVersion/python-$PyVersion-embed-amd64.zip" $zip
+    Download $Inputs.Python.Url $zip $Inputs.Python.Sha256
     Expand-Archive -Path $zip -DestinationPath $PyDir -Force
 }
 
@@ -83,25 +110,34 @@ $lines = $lines -replace '^#\s*import site', 'import site'
 if ($lines -notcontains "Lib\site-packages") { $lines += "Lib\site-packages" }
 Set-Content -Path $pth.FullName -Value $lines
 
-if (-not (Test-Path (Join-Path $PyDir "Scripts\pip.exe"))) {
-    $getPip = Join-Path $Build "get-pip.py"
-    Download "https://bootstrap.pypa.io/get-pip.py" $getPip
-    & $py $getPip --no-warn-script-location
-    if ($LASTEXITCODE) { throw "get-pip failed" }
-}
-Write-Host "Installing pc\requirements.txt..."
+# pip runs straight from its wheel (python pip.whl\pip ...): nothing is fetched from
+# bootstrap.pypa.io, and pip itself never becomes part of the app.
+$pipWhl = Join-Path $Build "pip-26.3-py3-none-any.whl"
+Download $Inputs.Pip.Url $pipWhl $Inputs.Pip.Sha256
+$pip = Join-Path $pipWhl "pip"
+$pipArgs = "--no-warn-script-location", "--disable-pip-version-check", "--no-input"
+Write-Host "Installing pc\requirements-windows.lock..."
 # proxy_tools (pywebview) ships only as a source package: building it needs setuptools, which the
-# embeddable Python lacks (a PC whose pip cache already holds its wheel never noticed)
-& $py -m pip install --no-warn-script-location --disable-pip-version-check setuptools wheel
-if ($LASTEXITCODE) { throw "pip install setuptools failed" }
-& $py -m pip install --no-warn-script-location --disable-pip-version-check -r (Join-Path $Repo "pc\requirements.txt")
+# embeddable Python lacks. The build tools come from their own hashed list, are used without
+# pip's build isolation (which would download unpinned copies), and are removed again below.
+& $py $pip install @pipArgs --require-hashes --only-binary ":all:" -r (Join-Path $Repo "pc\requirements-build.lock")
+if ($LASTEXITCODE) { throw "pip install of the build tools failed" }
+& $py $pip install @pipArgs --require-hashes --no-build-isolation -r (Join-Path $Repo "pc\requirements-windows.lock")
 if ($LASTEXITCODE) { throw "pip install failed" }
+& $py $pip uninstall @pipArgs -y setuptools wheel packaging
+if ($LASTEXITCODE) { throw "removing the build tools failed" }
+foreach ($left in "pip", "setuptools", "wheel") {
+    if (Get-ChildItem (Join-Path $PyDir "Lib\site-packages") -Filter "$left*" -ErrorAction SilentlyContinue) {
+        throw "$left is still in the runtime's site-packages"
+    }
+}
+if (Test-Path (Join-Path $PyDir "Scripts")) { Remove-Item -Recurse -Force (Join-Path $PyDir "Scripts") }  # console launchers nobody runs
 & $py -c "import webview, paramiko; print('pywebview', webview.__version__ if hasattr(webview, '__version__') else '?', '/ paramiko', paramiko.__version__)"
 if ($LASTEXITCODE) { throw "the bundled runtime can't import webview/paramiko" }
 
 # -- 2. Branded launcher exe --------------------------------------------------
-$rcedit = Join-Path $Tools "rcedit-x64.exe"
-Download "https://github.com/electron/rcedit/releases/latest/download/rcedit-x64.exe" $rcedit
+$rcedit = Join-Path $Tools "rcedit-x64-2.0.0.exe"
+Download $Inputs.Rcedit.Url $rcedit $Inputs.Rcedit.Sha256
 $appExe = Join-Path $PyDir "ReDrawable.exe"
 Copy-Item (Join-Path $PyDir "pythonw.exe") $appExe -Force
 $fileVersion = "$Version.0"
@@ -115,7 +151,15 @@ $fileVersion = "$Version.0"
 if ($LASTEXITCODE) { throw "rcedit failed" }
 
 # -- 3. WebView2 bootstrapper -------------------------------------------------
-Download "https://go.microsoft.com/fwlink/p/?LinkId=2124703" (Join-Path $Prereqs "MicrosoftEdgeWebView2Setup.exe")
+# Evergreen: Microsoft replaces the file behind this link, so there is no hash to pin. Its
+# Authenticode signature is checked instead: valid, and Microsoft's.
+$wv2 = Join-Path $Prereqs "MicrosoftEdgeWebView2Setup.exe"
+Download "https://go.microsoft.com/fwlink/p/?LinkId=2124703" $wv2 $null
+$sig = Get-AuthenticodeSignature $wv2
+if ($sig.Status -ne "Valid" -or $sig.SignerCertificate.Subject -notmatch "O=Microsoft Corporation") {
+    Remove-Item -Force $wv2
+    throw "The WebView2 bootstrapper is not validly signed by Microsoft (status $($sig.Status), signer $($sig.SignerCertificate.Subject)). The file was deleted."
+}
 
 # -- 4. Stage the app ---------------------------------------------------------
 # Same layout as the repo: app.py finds web\, icons\ and ..\tablet\ relative to itself.
@@ -137,6 +181,11 @@ foreach ($f in $TabletFiles) {
     Copy-Item (Join-Path $Repo $f) (Join-Path $Stage $f)
 }
 Copy-Item (Join-Path $Repo "tablet\*.pdf") (Join-Path $Stage "tablet")
+# The licence, and the notices for everything by others that is in this package (made now, from
+# the packages that were really installed above).
+Copy-Item (Join-Path $Repo "LICENSE") $Stage
+& $py (Join-Path $Repo "pc\notices.py") --site (Join-Path $PyDir "Lib\site-packages") --package windows --out (Join-Path $Stage "THIRD-PARTY-NOTICES.md")
+if ($LASTEXITCODE) { throw "notices.py failed" }
 foreach ($f in $TabletFiles) {
     $a = (Get-FileHash (Join-Path $Repo $f)).Hash
     $b = (Get-FileHash (Join-Path $Stage $f)).Hash

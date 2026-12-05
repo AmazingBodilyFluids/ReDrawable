@@ -4,6 +4,9 @@
 #   flatpak build-bundle repo ReDrawable.flatpak io.github.amazingbodilyfluids.ReDrawable
 # .github/workflows/linux-packages.yml does exactly this.
 #
+# The app's SSH key lives in its settings folder (xdg-config/ReDrawable), so the sandbox has no
+# access to ~/.ssh.
+#
 # The pip step downloads during the build (build-args --share=network): fine for building it yourself
 # or in CI, not accepted by Flathub as it is.
 app-id: io.github.amazingbodilyfluids.ReDrawable
@@ -19,7 +22,6 @@ finish-args:
   - --device=all               # /dev/uinput: the virtual pen, keys and mouse
   - --filesystem=xdg-config/ReDrawable:create   # settings, calibration, masks (same place as from source)
   - --filesystem=xdg-config/PaperTablet:ro      # carried over once from the Paper Tablet test builds
-  - --filesystem=~/.ssh:create                  # the app's own key, rmtablet_ed25519
   - --talk-name=org.kde.StatusNotifierWatcher   # tray icon (waybar, KDE, GNOME AppIndicator extension)
   - --talk-name=org.freedesktop.Notifications
   - --talk-name=org.freedesktop.Flatpak         # hyprctl (monitors, focused app) and pkexec on the host
@@ -30,7 +32,11 @@ modules:
       build-args:
         - --share=network
     build-commands:
-      - pip3 install --no-cache-dir --prefix=/app "pywebview==6.2.1" "paramiko>=3.4"
+      # every package pinned and hash-checked (pc/requirements-linux.lock)
+      - pip3 install --no-cache-dir --prefix=/app --require-hashes -r requirements-linux.lock
+    sources:
+      - type: file
+        path: ../../pc/requirements-linux.lock
 
   - name: redrawable
     buildsystem: simple
@@ -38,6 +44,12 @@ modules:
       - mkdir -p /app/share/redrawable
       - cp -r pc tablet /app/share/redrawable/
       - rm -rf /app/share/redrawable/pc/__pycache__ /app/share/redrawable/pc/test_*.py
+      # not part of the app: the keyboard feel test, and files a run from the checkout leaves behind
+      - rm -rf /app/share/redrawable/tablet/keytest /app/share/redrawable/pc/rmtablet.json* /app/share/redrawable/pc/penmask-* /app/share/redrawable/pc/trace-* /app/share/redrawable/pc/sticker-*
+      # the licence, and the notices for what is in this package
+      - install -Dm644 LICENSE /app/share/redrawable/LICENSE
+      - install -Dm644 LICENSE /app/share/licenses/io.github.amazingbodilyfluids.ReDrawable/LICENSE
+      - python3 pc/notices.py --site "$(ls -d /app/lib/python3*/site-packages)" --package flatpak --out /app/share/redrawable/THIRD-PARTY-NOTICES.md
       - install -Dm755 linux/flatpak/redrawable.sh /app/bin/redrawable
       - install -Dm644 pc/icons/redrawable.png /app/share/icons/hicolor/256x256/apps/io.github.amazingbodilyfluids.ReDrawable.png
       - install -Dm644 pc/icons/redrawable-off.png /app/share/icons/hicolor/256x256/apps/io.github.amazingbodilyfluids.ReDrawable-off.png

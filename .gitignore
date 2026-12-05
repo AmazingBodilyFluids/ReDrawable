@@ -5,3 +5,10 @@ pc/rmtablet.json
 data/
 installer/build/
 installer/dist/
+# settings-folder files the app writes beside rmtablet.json when run from a checkout
+pc/rmtablet.json.*
+pc/penmask-*.bin
+pc/penmask-*-src.png
+pc/trace-*-thumb.png
+pc/sticker-*.png
+THIRD-PARTY-NOTICES.md
