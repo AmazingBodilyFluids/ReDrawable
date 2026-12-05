@@ -73,6 +73,11 @@ Window {
     }
     function kindOpen(k, s) { return k === "keys" ? sideOpen(s) : k === "mask" ? stripOpen : tstripOpen }
     function kindShow(k) { return k === "keys" ? panelShow : k === "mask" ? maskShow : traceShow }
+    // Finger tap only (per kind): the pen draws through the panel and its button, fingers press them.
+    property bool panelFingers: false
+    property bool maskFingers: false
+    property bool traceFingers: false
+    function kindFingers(k) { return k === "keys" ? panelFingers : k === "mask" ? maskFingers : traceFingers }
     function openKind(s) {  // the kind open on this side, or ""
         var k = kinds(s)
         for (var i = 0; i < k.length; i++) if (kindOpen(k[i], s)) return k[i]
@@ -203,7 +208,7 @@ Window {
     property string traceActive: ""
     property bool stripPen: false        // the pen went down in one of them: nothing else until it lifts
     // what the open panel on each side keeps from the drawing area: nothing with "tap", the pen draws there
-    function resOf(s) { var k = openKind(s); return k !== "" && kindShow(k) !== "tap" ? panelPx : 0 }
+    function resOf(s) { var k = openKind(s); return k !== "" && !kindFingers(k) ? panelPx : 0 }
     readonly property real resL: resOf("left")
     readonly property real resR: resOf("right")
     readonly property real tileW: narrow ? panelPx - 24 : (panelPx - 36) / 2
@@ -401,7 +406,11 @@ Window {
         else if (c === "snap") snap(a)
         else if (c === "panel") { panelSide = a[0]; if (a.length > 1) panelFrac = parseFloat(a[1]) }
         else if (c === "cols") { cols = parseInt(a[0]) === 1 ? 1 : 2 }
-        else if (c === "panelshow") { panelShow = a[0]; maskShow = a[1] || "always"; traceShow = a[2] || "always"; unpeek() }
+        else if (c === "panelshow") {   // "tap" was 0.15.0's finger-only value of this setting
+            panelShow = a[0] === "hover" ? "hover" : "always"; maskShow = a[1] === "hover" ? "hover" : "always"
+            traceShow = a[2] === "hover" ? "hover" : "always"; unpeek()
+        }
+        else if (c === "fingersonly") { panelFingers = a[0] === "1"; maskFingers = a[1] === "1"; traceFingers = a[2] === "1" }
         else if (c === "panelopen") { panelOpen = a[0] === "1"; if (a.length > 1) panelOpenR = a[1] === "1" }
         else if (c === "paper") { paper = a[0]; if (a.length > 1) paperStep = Math.max(12, parseFloat(a[1])) }
         else if (c === "trace") {  // trace <opacity> <scale> <x> <y> <file or empty>
@@ -947,7 +956,7 @@ Window {
         var p = view.mapFromItem(win.contentItem, px, py)
         if (mode === "ink" && imodePen(p, touching)) { endStroke(); return }
         if (anyHover && mode === "ink") peekPen(p, touching, inRange)
-        var u = uiAt(p), mine = u !== null && kindShow(u.k) !== "tap"   // "tap": the pen draws through
+        var u = uiAt(p), mine = u !== null && !kindFingers(u.k)   // finger tap only: the pen draws through
         if (stripPen || (touching && mine && u.k !== "keys")) {  // the mask and tracing image panels take the pen (so does the PC)
             endStroke()
             if (touching && !stripPen) { stripPen = true; stripTouch(u, p) }

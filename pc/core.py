@@ -59,7 +59,9 @@ DEFAULTS = {
     "panel": "left", "panel_open": True, "panel_open_right": True, "gestures": True,
     # Button: always | hover (a folded panel's fold button shows only while the pen hovers along that
     # edge; a pen tap on it opens the panel) | tap (panels shown, only fingers press them, the pen draws through)
-    "panel_show": "always",
+    "panel_show": "always",        # the corner button of the shortcut panels: always | hover (while the pen hovers there)
+    "panel_fingers": False,        # only fingers press the panel and its button; the pen draws through
+    "mask_fingers": False, "trace_fingers": False,
     "mask_show": "always",  # the same for the mask strip's corner tab and the strip
     # touch contacts bigger than this are a palm; 0 = off. In Qt's units, about 0.75 x the panel's raw
     # TOUCH_MAJOR: measured fingertips 6-16 (raw 8-21), resting palm edge 19-49 (raw 25-63)
@@ -116,6 +118,17 @@ TAB_PX = 84     # one corner tab; a side's panels each have one, in a row from t
 # Only one kind of panel is open at a time: opening one folds the others (both shortcut panels count as one kind)
 OPEN_KEYS = ("panel_open", "panel_open_right", "mask_strip_open", "trace_strip_open")
 SHOW_KEYS = {"keys": "panel_show", "mask": "mask_show", "trace": "trace_show"}
+FINGER_KEYS = {"keys": "panel_fingers", "mask": "mask_fingers", "trace": "trace_fingers"}
+
+
+def load_show(cfg):
+    """Up to 0.15.0 "finger only" was a third value ("tap") of the show setting. It is its own
+    switch now, so it can go together with Pen hover."""
+    for kind, key in SHOW_KEYS.items():
+        if cfg.get(key) == "tap":
+            cfg[key], cfg[FINGER_KEYS[kind]] = "always", True
+        elif cfg.get(key) not in ("always", "hover"):
+            cfg[key] = "always"
 TRACE_KEYS = {"trace_opacity": "opacity", "trace_scale": "scale", "trace_x": "x", "trace_y": "y"}  # cfg -> the active image's entry
 PANEL_SLOTS = 16  # 8 rows of 2, as drawn on the tablet
 # kinds: shortcut (tap the keys), hold (keys down while held / locked), pen, snap, clear, none
@@ -1021,6 +1034,7 @@ class Engine:
         if self.cfg.get("panel_buttons") == OLD_DEFAULT_BUTTONS:
             self.cfg["panel_buttons"] = DEFAULT_BUTTONS
         load_profiles(self.cfg)
+        load_show(self.cfg)
         linux_keys(self.cfg)
         if "mask_side" not in saved.get("gui", {}):  # it used to sit opposite the one panel
             self.cfg["mask_side"] = "left" if self.cfg.get("panel") == "right" else "right"
@@ -1208,8 +1222,10 @@ class Engine:
                 val = clean_taps(val)
             if key == "kb_top":
                 val = clean_kb_top(val)
-            if key in SHOW_KEYS.values() and val not in ("always", "hover", "tap"):
+            if key in SHOW_KEYS.values() and val not in ("always", "hover"):
                 val = "always"
+            if key in FINGER_KEYS.values():
+                val = bool(val)
             if key == "mask_show" and val == "hover":  # starts folded: its tab shows on hover
                 self.cfg["mask_strip_open"] = False
             if key == "trace_show" and val == "hover":
@@ -1282,9 +1298,11 @@ class Engine:
             self.refresh_mapper()
             self.save()
         if key in ("companion_rot", "panel", "panel_open", "panel_open_right", "panel_show", "mask_show", "mask_panel", "mask_strip_open", "mask_side",
+                   "panel_fingers", "mask_fingers", "trace_fingers",
                    "trace_panel", "trace_side", "trace_strip_open", "trace_show"):
             self.refresh_mapper()
         if key in ("area", "companion_rot", "trail_ms", "output", "snap", "panel", "panel_open", "panel_open_right", "panel_show", "mask_show",
+                   "panel_fingers", "mask_fingers", "trace_fingers",
                    "panel_buttons", "panel_buttons_right", "mask_side", "gestures", "swipe_step", "palm_size", "panel_profiles", "panel_profile",
                    "paper", "paper_mm", "trace_file", "trace_opacity", "trace_scale", "trace_x", "trace_y",
                    "trace_adjust", "mask_on", "mask_invert", "mask_panel", "mask_strip_open",
@@ -1342,8 +1360,8 @@ class Engine:
         return bool(self.cfg.get("panel_open" if side == "left" else "panel_open_right", True))
 
     def panel_fingers_only(self):
-        """Button: Finger only. The panels stay shown, the pen draws through them."""
-        return self.cfg.get("panel_show") == "tap"
+        """Finger tap only: the panels stay shown, the pen draws through them."""
+        return self.kind_fingers("keys")
 
     def panel_px(self):
         """Width of a tablet panel in panel pixels: half on a model with one button across."""
@@ -1365,7 +1383,7 @@ class Engine:
 
     def strip_frac(self):
         """Share of the tablet the open mask panel keeps from the pen, or 0."""
-        if not self.strip_avail() or not self.cfg.get("mask_strip_open") or self.cfg.get("mask_show") == "tap":
+        if not self.strip_avail() or not self.cfg.get("mask_strip_open") or self.kind_fingers("mask"):
             return 0.0  # Finger only: the pen draws through it
         return self.panel_px() / self.view_size()[0]
 
@@ -1398,8 +1416,12 @@ class Engine:
         return bool(self.cfg.get("mask_strip_open" if kind == "mask" else "trace_strip_open"))
 
     def kind_show(self, kind):
-        """A panel kind's Button setting: always | hover | tap."""
+        """A panel kind's Show button setting: always | hover."""
         return self.cfg.get(SHOW_KEYS[kind]) or "always"
+
+    def kind_fingers(self, kind):
+        """Finger tap only for a panel kind: the pen draws through the panel and its button."""
+        return bool(self.cfg.get(FINGER_KEYS[kind]))
 
     def open_kind(self, side):
         """The kind of panel open on this side, or ""."""
@@ -1416,7 +1438,7 @@ class Engine:
     def side_reserved(self, side):
         """Share of the tablet on this side that its open panel keeps from the pen."""
         kind = self.open_kind(side)
-        if not kind or self.kind_show(kind) == "tap" or self.hybrid():
+        if not kind or self.kind_fingers(kind) or self.hybrid():
             return 0.0  # Finger only: the pen draws through the panel
         return self.panel_px() / self.view_size()[0]
 
@@ -1898,12 +1920,12 @@ class Engine:
             x = p * w if side == "left" else (1 - p) * w  # view pixels in from this side's edge
             kinds, opened = self.side_kinds(side), self.open_kind(side)
             if y < TAB_PX and 0 <= x < TAB_PX * len(kinds):
-                show = self.kind_show(kinds[int(x // TAB_PX)])
-                # Finger only: the pen never works that panel's tab. Pen hover: with every panel on the
-                # side folded, the tab is only there while the tablet shows it ("peek")
-                if show != "tap" and not (show == "hover" and not opened and side not in peek):
+                kind = kinds[int(x // TAB_PX)]
+                # Finger tap only: the pen never works that panel's tab. Pen hover: with every panel on
+                # the side folded, the tab is only there while the tablet shows it ("peek")
+                if not self.kind_fingers(kind) and not (self.kind_show(kind) == "hover" and not opened and side not in peek):
                     return True
-            if opened and self.kind_show(opened) != "tap" and x < self.panel_px():
+            if opened and not self.kind_fingers(opened) and x < self.panel_px():
                 return True
         return False
 
@@ -2761,6 +2783,7 @@ class Engine:
         c.send(f"panelopen {int(self.panel_open('left'))} {int(self.panel_open('right'))}")
         self.peek = set()  # the tablet hides the fold buttons again on "panelshow"
         c.send(f"panelshow {self.kind_show('keys')} {self.kind_show('mask')} {self.kind_show('trace')}")
+        c.send("fingersonly " + " ".join("1" if self.kind_fingers(k) else "0" for k in ("keys", "mask", "trace")))
         # In Windows touch and touchpad mode the tablet must keep passing fingers on: its own gestures
         # are off there anyway (nativeTouch), and "gestures 0" would mute every contact.
         native = self.touch_mode() in NATIVE_TOUCH

@@ -16,8 +16,9 @@
 //   snap W X Y X Y.. replace the current/last stroke with a clean shape (digitizer fractions)
 //   panel left|right|both|off [FRAC]   side panels with shortcut buttons, FRAC of the view width each
 //   panelopen L [R]  which panels are unfolded (left, right)
-//   panelshow P [M]  P for the panels, M for the mask strip: always|hover|tap. hover: a folded panel's fold button shows only while the pen hovers
-//                    along that edge; tap: panels shown, only fingers press them, the pen draws through
+//   panelshow P M T  per kind (shortcut panels, mask, tracing): always|hover. hover: a folded panel's button shows only
+//                    while the pen hovers along that edge
+//   fingersonly P M T  per kind, 0|1: only fingers press that panel and its button, the pen draws through
 //   state pen 0|1 snap 0|1        button states owned by the PC
 //   toast TEXT       short message: in the open shortcut panel, else a pill at the bottom edge
 //   asleep 0|1       (from main.cpp itself) the PC has been silent for 10 min on Wi-Fi: "Waiting for the PC"

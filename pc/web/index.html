@@ -168,10 +168,12 @@
           </div>
           <div class="pane pe-panels">
             <div class="pane-title">Panels</div>
-            <div class="opt"><div class="tx" data-tip="16 buttons a side. The corner tab on the tablet folds a panel. Opening one folds Mask and Tracing."><div class="t1">Show</div></div>
+            <div class="opt"><div class="tx" data-tip="16 buttons a side. The corner tab on the tablet folds a panel. Opening one folds Mask and Tracing."><div class="t1">Panels</div></div>
               <div class="seg" data-key="panel"><button data-v="left">Left</button><button data-v="right">Right</button><button data-v="both">Both</button><button data-v="off">Off</button></div></div>
-            <div class="opt" id="tabRowPanel"><div class="tx" data-tip="When the corner tab shows, and what can press it."><div class="t1">Tab</div></div>
-              <div class="seg" data-key="panel_show"><button data-v="always" data-tip="Always shown. Pen and fingers use it.">Always</button><button data-v="hover" data-tip="Folded, the tab shows only while the pen hovers along that edge.">Pen hover</button><button data-v="tap" data-tip="The pen draws through the tab and panel. Only fingers press them.">Fingers</button></div></div>
+            <div class="opt tabRowPanel"><div class="tx" data-tip="When the panel's corner button shows."><div class="t1">Show button</div></div>
+              <div class="seg" data-key="panel_show"><button data-v="always" data-tip="Always there.">Always</button><button data-v="hover" data-tip="Folded, the button shows only while the pen hovers along that edge.">Pen hover</button></div></div>
+            <div class="opt tabRowPanel"><div class="tx" data-tip="Only fingers press the panel and its button. The pen draws through them."><div class="t1">Finger tap only</div></div>
+              <label class="switch"><input type="checkbox" data-key="panel_fingers"><span class="track"></span></label></div>
             <div class="opt"><div class="tx" data-tip="That panel close up. Press again for the whole tablet. Click a button to edit it, drag one onto another to swap."><div class="t1">Edit</div></div>
               <div class="seg" id="pmSide" data-tip="Which panel to edit"><button data-v="left" class="on">Left</button><button data-v="right">Right</button></div>
             </div>
@@ -244,10 +246,12 @@
             <div class="taps mt" id="topList"></div>
           </div>
           <div class="pane pe-mask" hidden>
-            <div class="opt"><div class="tx" data-tip="Side of the tablet for the mask panel and its corner tab. Off removes the tab. Opening it folds the other panels."><div class="t1">Show</div></div>
+            <div class="opt"><div class="tx" data-tip="Side of the tablet for the mask panel and its corner tab. Off removes the tab. Opening it folds the other panels."><div class="t1">Panel</div></div>
               <div class="seg maskSide"><button data-v="left">Left</button><button data-v="right">Right</button><button data-v="off">Off</button></div></div>
-            <div class="opt" id="tabRowMask"><div class="tx" data-tip="When the corner tab shows, and what can press it."><div class="t1">Tab</div></div>
-              <div class="seg" data-key="mask_show"><button data-v="always" data-tip="Always shown. Pen and fingers use it.">Always</button><button data-v="hover" data-tip="Folded, the tab shows only while the pen hovers along that edge.">Pen hover</button><button data-v="tap" data-tip="The pen draws through the tab and panel. Only fingers press them.">Fingers</button></div></div>
+            <div class="opt tabRowMask"><div class="tx" data-tip="When the panel's corner button shows."><div class="t1">Show button</div></div>
+              <div class="seg" data-key="mask_show"><button data-v="always" data-tip="Always there.">Always</button><button data-v="hover" data-tip="Folded, the button shows only while the pen hovers along that edge.">Pen hover</button></div></div>
+            <div class="opt tabRowMask"><div class="tx" data-tip="Only fingers press the panel and its button. The pen draws through them."><div class="t1">Finger tap only</div></div>
+              <label class="switch"><input type="checkbox" data-key="mask_fingers"><span class="track"></span></label></div>
             <div class="prof-row">
               <div class="combo" id="maskCombo">
                 <input class="input" id="maskName" maxlength="24" placeholder="None" readonly data-tip="Click for your masks, double-click to rename" autocomplete="off" spellcheck="false">
@@ -268,10 +272,12 @@
             <div class="opt" style="display:block"><div class="range-row"><span data-tip="Left: softer greys. Right: towards a hard black and white cut-out.">Contrast</span><input type="range" min="0.25" max="6" step="0.25" data-key="mask_contrast" data-type="float"><span class="v" id="maskConV"></span></div></div>
           </div>
           <div class="pane pe-trace" hidden>
-            <div class="opt"><div class="tx" data-tip="Side of the tablet for the tracing image panel and its corner tab. Off removes the tab."><div class="t1">Show</div></div>
+            <div class="opt"><div class="tx" data-tip="Side of the tablet for the tracing image panel and its corner tab. Off removes the tab."><div class="t1">Panel</div></div>
               <div class="seg traceSide"><button data-v="left">Left</button><button data-v="right">Right</button><button data-v="off">Off</button></div></div>
-            <div class="opt" id="tabRowTrace"><div class="tx" data-tip="When the corner tab shows, and what can press it."><div class="t1">Tab</div></div>
-              <div class="seg" data-key="trace_show"><button data-v="always" data-tip="Always shown. Pen and fingers use it.">Always</button><button data-v="hover" data-tip="Folded, the tab shows only while the pen hovers along that edge.">Pen hover</button><button data-v="tap" data-tip="The pen draws through the tab and panel. Only fingers press them.">Fingers</button></div></div>
+            <div class="opt tabRowTrace"><div class="tx" data-tip="When the panel's corner button shows."><div class="t1">Show button</div></div>
+              <div class="seg" data-key="trace_show"><button data-v="always" data-tip="Always there.">Always</button><button data-v="hover" data-tip="Folded, the button shows only while the pen hovers along that edge.">Pen hover</button></div></div>
+            <div class="opt tabRowTrace"><div class="tx" data-tip="Only fingers press the panel and its button. The pen draws through them."><div class="t1">Finger tap only</div></div>
+              <label class="switch"><input type="checkbox" data-key="trace_fingers"><span class="track"></span></label></div>
             <div class="opt"><div class="tx" data-tip="The image under the ink. None hides it."><div class="t1">Image</div></div>
               <div class="row"><select class="input" id="traceSel" style="width:150px"></select><button class="btn" onclick="pickTrace()" data-tip="Add an image from this computer">Add</button><button class="btn ghost" id="traceDel" onclick="delTrace()" data-tip="Takes it off the list. The file stays.">Delete</button></div></div>
             <div class="opt"><div class="tx" data-tip="Shown under its picture on the tablet"><div class="t1">Name</div></div>

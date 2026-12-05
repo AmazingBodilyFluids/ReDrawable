@@ -503,6 +503,7 @@ html[data-session="wayland"] .no-wayland { display: none !important; }
 /* the editor's overlay sits on the picture's own panel: the corner tabs under it stay visible and clickable */
 .pm-panel { background:none; pointer-events:none; }
 .pm-panel > * { pointer-events:auto; }
+.pm-panel.pm-off { background:#fff; outline:2px dashed #7a7a7a; outline-offset:-2px; }
 
 /* setup guide, Paper Pro Move: a tablet panel scrolling under a finger */
 .scroll-hint { display:flex; align-items:center; gap:18px; }

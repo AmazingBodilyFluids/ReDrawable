@@ -254,9 +254,9 @@ function render() {
     $("#lightV").textContent = lv == null ? "yours" : lv ? lv + "%" : "off";
   }
 
-  $("#tabRowPanel").classList.toggle("is-off", S.cfg.panel === "off");
-  $("#tabRowMask").classList.toggle("is-off", S.cfg.mask_panel === false);
-  $("#tabRowTrace").classList.toggle("is-off", S.cfg.trace_panel === false);
+  for (const r of $$(".tabRowPanel")) r.classList.toggle("is-off", S.cfg.panel === "off");
+  for (const r of $$(".tabRowMask")) r.classList.toggle("is-off", S.cfg.mask_panel === false);
+  for (const r of $$(".tabRowTrace")) r.classList.toggle("is-off", S.cfg.trace_panel === false);
 
   if (Date.now() > themeHold) applyTheme(S.cfg.theme || "intaglio");
 
@@ -1622,7 +1622,8 @@ const Panel = {
     this.zoomed = true; this.zoomY = 0;
     await this.setSide(side);
     const key = side === "right" ? "panel_open_right" : "panel_open";
-    if (S.cfg[key] === false) { S.cfg[key] = true; setKey(key, true).then(refresh); }
+    const on = S.cfg.panel === side || S.cfg.panel === "both";   // a switched-off panel is only drawn here, nothing changes on the tablet
+    if (on && S.cfg[key] === false) { S.cfg[key] = true; setKey(key, true).then(refresh); }
     this.sig = ""; this.render();
   },
   zoomAt(w, h, L, fitK) {
@@ -1973,7 +1974,10 @@ const Panel = {
     });
     const chev = `<svg viewBox="0 0 30 36" style="width:${px(30)};height:${px(36)};transform:rotate(${(right === open) ? 180 : 0}deg)">
       <path d="M28 0L2 18L28 36Z" fill="#000"/></svg>`;
-    const panel = `<div class="pm-panel" style="width:${px(W)};height:${px(vh)};${right ? "right:0" : "left:0"}">
+    // Edit on a panel that is switched off: it is drawn anyway (dashed, on its own ground), so its
+    // buttons can be set up before it is switched on
+    const ghost = !here && this.zoomed;
+    const panel = `<div class="pm-panel${ghost ? " pm-off" : ""}" style="width:${px(W)};height:${px(vh)};${right ? "right:0" : "left:0"}">
         <div class="pm-edge" style="${right ? "left:0" : "right:0"};width:${px(3)}"></div>
         ${this.profRow(px, W, T)}
         ${geo.narrow ? `<div class="pm-scroll" style="position:absolute;left:0;top:${px(geo.top)};width:${px(W)};height:${px(geo.area)};overflow:hidden">${cells}</div>
@@ -1984,11 +1988,11 @@ const Panel = {
       </div>`;
     const ov = $(".pm-ov", wrap);
     Object.assign(ov.style, { left: g.ox + "px", top: g.oy + "px", width: vw * k + "px", height: vh * k + "px" });
-    ov.innerHTML = open && here ? panel : "";
+    ov.innerHTML = (here ? open : ghost) ? panel : "";
     Duck.draw();
-    $("#pmNote").textContent = !here ? `${this.side === "right" ? "Right" : "Left"} panel off` :
+    $("#pmNote").textContent = !here ? `${this.side === "right" ? "Right" : "Left"} panel: off on the tablet` :
       open ? `${this.side === "right" ? "Right" : "Left"} panel` : "Panel folded";
-    $("#pmNote").dataset.tip = !here ? "Its buttons can still be set. Turn it on under Shortcuts." :
+    $("#pmNote").dataset.tip = !here ? "Edit shows it here so its buttons can be set. Panels switches it on." :
       open ? `Tablet screen ${vw} × ${vh} px, panel ${W} px wide.` : "Click the corner tab in the picture (or on the tablet) to unfold it and edit its buttons.";
     for (const c of $$(".pm-cell", wrap)) {
       c.onclick = () => { this.sel = +c.dataset.i; this.cardOpen = true; this.render(); this.fill(true); this.placeCard(); };
@@ -2218,12 +2222,13 @@ const Scr = {
     const maskOn = !cal && c.mask_panel !== false && (c.masks || []).length > 0, maskSide = c.mask_side === "left" ? "left" : "right";
     const traceOn = !cal && c.trace_panel !== false && (c.traces || []).length > 0, traceSide = c.trace_side === "left" ? "left" : "right";
     const show = { keys: c.panel_show || "always", mask: c.mask_show || "always", trace: c.trace_show || "always" };
+    const fingers = { keys: !!c.panel_fingers, mask: !!c.mask_fingers, trace: !!c.trace_fingers };
     const isOpen = (k, s) => k === "keys" ? (s === "left" ? openL : openR) : k === "mask" ? !!c.mask_strip_open : !!c.trace_strip_open;
     const side = s => {
       const kinds = [(s === "left" ? onL : onR) && "keys", maskOn && maskSide === s && "mask", traceOn && traceSide === s && "trace"].filter(Boolean);
       const open = kinds.find(k => isOpen(k, s)) || "";
-      // Button: Finger only: the panel keeps nothing from the pen, it draws through
-      return { kinds, open, res: open && show[open] !== "tap" ? P : 0 };
+      // Finger tap only: the panel keeps nothing from the pen, it draws through
+      return { kinds, open, res: open && !fingers[open] ? P : 0 };
     };
     const sides = { left: side("left"), right: side("right") };
     return { VW, VH, T, P, cal, onL, onR, openL, openR, sides, show, panelOn: onL || onR,

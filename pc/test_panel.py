@@ -718,17 +718,45 @@ class PanelGeometry(unittest.TestCase):
         self.assertFalse(e.over_panel(self.pen(0.99, 0.02)))   # folded panel's tab hidden: draw there
         e.tablet_action("peek 0 1")
         self.assertTrue(e.over_panel(self.pen(0.99, 0.02)))
-        e.cfg.update(mask_show="tap", mask_strip_open=True)
+        e.cfg.update(mask_show="always", mask_fingers=True, mask_strip_open=True)
         self.assertEqual(e.strip_frac(), 0)
-        self.assertFalse(e.over_panel(self.pen(0.99, 0.5)))    # Finger only: the pen draws through
+        self.assertFalse(e.over_panel(self.pen(0.99, 0.5)))    # Finger tap only: the pen draws through
 
     def test_finger_only_panel_lets_the_pen_draw_through(self):
         f = core.PANEL_PX / 2160
-        e = self.engine(panel="left", panel_open=True, panel_show="tap")
+        e = self.engine(panel="left", panel_open=True, panel_fingers=True)
         self.assertEqual(e.panel_frac(), 0)
         self.assertEqual(e.effective_area(), list(core.DEFAULTS["area"]))
         self.assertFalse(e.over_panel(self.pen(f / 2, 0.5)))
         self.assertFalse(e.over_panel(self.pen(0.02, 0.02)))
+
+    def test_finger_tap_only_goes_with_pen_hover(self):
+        # the two are separate settings: the button shows on pen hover, and still only fingers press it
+        e = self.engine(panel="left", panel_open=False, panel_show="hover", panel_fingers=True)
+        self.assertFalse(e.over_panel(self.pen(0.02, 0.02)))
+        e.tablet_action("peek 1 0")                            # the tablet shows the button under the pen
+        self.assertFalse(e.over_panel(self.pen(0.02, 0.02)))   # the pen still draws through it
+        e.cfg["panel_fingers"] = False
+        self.assertTrue(e.over_panel(self.pen(0.02, 0.02)))    # without the switch the shown button is the pen's
+
+    def test_old_finger_only_value_becomes_the_switch(self):
+        cfg = {"panel_show": "tap", "mask_show": "hover", "trace_show": "nonsense"}
+        core.load_show(cfg)
+        self.assertEqual((cfg["panel_show"], cfg["panel_fingers"]), ("always", True))
+        self.assertEqual((cfg["mask_show"], cfg.get("mask_fingers", False)), ("hover", False))
+        self.assertEqual(cfg["trace_show"], "always")
+
+    def test_tablet_is_told_both_settings(self):
+        e = self.engine(panel="left", panel_show="hover", panel_fingers=True, mask_fingers=False, trace_fingers=True)
+        sent = []
+        e.companion = types.SimpleNamespace(running=True, send=sent.append, chan=None)
+        e.refresh_mapper = e.push_stickers = lambda: None
+        try:
+            e.sync_companion()
+        except Exception:
+            pass  # the bare engine lacks what later lines of the sync need; these two come before them
+        self.assertIn("panelshow hover always always", sent)
+        self.assertIn("fingersonly 1 0 1", sent)
 
     def test_right_panel_tab_is_top_right(self):
         e = self.engine(panel="right", panel_open_right=False)
