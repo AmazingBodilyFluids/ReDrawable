@@ -1,5 +1,6 @@
 import collections
 import json
+import math
 """Panel buttons, key combinations and tablet actions (no Windows, no tablet needed)."""
 import threading
 import time
@@ -691,6 +692,29 @@ class InputModes(unittest.TestCase):
         e.cfg.update(kb_turn=True, input_mode="tablet")          # the turn belongs to Hybrid only
         e.refresh_mapper()
         self.assertFalse(e.mapper.turn)
+
+    def test_upright_hybrid_never_stretches(self):
+        # Ted, 2026-12-05: Fit = Stretch pulled the upright 3:4 tablet over the 16:9 display
+        e = self.engine(input_mode="hybrid", fit="stretch", area=[0.0, 0.0, 1.0, 1.0], orientation="landscape-cw")
+        e.monitors, e.calibration, e.pen, e.worker = [(0, 0, 1920, 1080)], None, None, None
+        e.save = lambda: None
+        e.lock = threading.RLock()
+        e.refresh_mapper()
+        self.assertEqual(e.mapper.fit, "stretch")                # landscape: as chosen
+        e.tablet_action("kbturn 1")
+        m = e.mapper
+        self.assertEqual(m.fit, "crop")
+        # the same distance along either edge of the glass (3 wide, 4 tall) is the same distance on the display
+        x0, y0 = 11180 / 2, 15340 / 2
+        a, b, c = m._pq(x0, y0), m._pq(x0 + 11180 / 30, y0), m._pq(x0, y0 + 15340 / 40)
+        along_x = math.hypot((b[0] - a[0]) * 1920, (b[1] - a[1]) * 1080)
+        along_y = math.hypot((c[0] - a[0]) * 1920, (c[1] - a[1]) * 1080)
+        self.assertAlmostEqual(along_x, along_y, places=3)
+        # the whole display is reached from a band across the upright tablet's width
+        for got, want in zip(m.used_region(), (0.0, 0.2891, 1.0, 0.7109)):
+            self.assertAlmostEqual(got, want, places=3)
+        e.tablet_action("kbturn 0")
+        self.assertEqual(e.mapper.fit, "stretch")
 
 
 class PanelGeometry(unittest.TestCase):

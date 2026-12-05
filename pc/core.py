@@ -2261,7 +2261,12 @@ class Engine:
             x0, y0, x1, y1 = area
             area = (y0, 1 - x1, y1, 1 - x0)
         mon = self.monitors[min(int(self.cfg["monitor"]), len(self.monitors) - 1)]
-        return rt.Mapper(absinfo=absinfo, monitor=mon, orientation=self.cfg["orientation"], fit=self.cfg["fit"],
+        fit = self.cfg["fit"]
+        if turn and fit == "stretch":
+            # Upright, the tablet is 3:4 against a wide display: Stretch would pull every stroke to
+            # more than twice its width (Ted, 2026-12-05). Upright keeps the shape: Fill.
+            fit = "crop"
+        return rt.Mapper(absinfo=absinfo, monitor=mon, orientation=self.cfg["orientation"], fit=fit,
                          swap=cal.get("swap", False), flip_u=cal.get("flip_u", False), flip_v=cal.get("flip_v", False),
                          homography=cal.get("homography"), correction=cal.get("correction"), aspect=cal.get("aspect"),
                          pressure_gamma=float(self.cfg["gamma"]), pressure_threshold=float(self.cfg["threshold"]),

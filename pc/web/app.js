@@ -297,7 +297,7 @@ for (const b of $$("#viewTogs button")) b.classList.toggle("on", S.cfg[b.dataset
   $("#fitTx").dataset.tip = {
     crop: "The whole display; a slice of the tablet goes unused.",
     letterbox: "The whole tablet; part of the display is out of reach.",
-    stretch: "Stretched to fit. Circles may turn oval.",
+    stretch: "Stretched to fit. Circles may turn oval. Upright Hybrid uses Fill.",
   }[S.cfg.fit] || "";
   const a = S.cfg.area;
   $("#areaText").textContent = `left ${pct(a[0])} · top ${pct(a[1])} · right ${pct(a[2])} · bottom ${pct(a[3])}`;
@@ -532,12 +532,14 @@ function monitorNow() {
   return (S.monitors || []).find(m => m.index === S.cfg.monitor) || (S.monitors || [])[0];
 }
 function ratiosHtml() {
-  const m = monitorNow(), A = areaAspect(S.cfg.area), D = m ? m.w / m.h : A;
+  // upright Hybrid: the area's shape as the tablet is held, and Stretch gives way to Fill (core.build_mapper)
+  const up = S.cfg.input_mode === "hybrid" && !!S.cfg.kb_turn, fit = up && S.cfg.fit === "stretch" ? "crop" : S.cfg.fit;
+  const m = monitorNow(), A = up ? 1 / areaAspect(S.cfg.area) : areaAspect(S.cfg.area), D = m ? m.w / m.h : A;
   let out = `<span><b>active area</b> ${ratioText(A)}</span>` + (m ? `<span><b>display</b> ${ratioText(D)} · ${m.w} × ${m.h}</span>` : "");
   if (Math.abs(A / D - 1) < 0.015) return out + "<span>same shape: nothing cut off or stretched</span>";
-  if (S.cfg.fit === "stretch")
+  if (fit === "stretch")
     return out + `<span><b>stretched</b> ×${(D > A ? D / A : A / D).toFixed(2)} ${D > A ? "wider" : "taller"}</span>`;
-  if (S.cfg.fit === "letterbox") return out + `<span><b>reachable</b> a ${ratioText(A)} part of the display</span>`;
+  if (fit === "letterbox") return out + `<span><b>reachable</b> a ${ratioText(A)} part of the display</span>`;
   return out + `<span><b>used</b> a ${ratioText(D)} part of the area</span>`;
 }
 
@@ -772,7 +774,16 @@ function drawTablet(cv) {
   ctx.fillStyle = C.screen; ctx.fillRect(f.x, f.y, f.w, f.h);
   if (Hybrid.on()) {  // the pen covers the whole tablet; the keyboard and touchpad are what the tablet shows
     Hybrid.draw(ctx, f);
-    tag(ctx, "HYBRID: KEYBOARD + TOUCHPAD, PEN EVERYWHERE", f.x + 6, f.y + f.h + 8, C.area);
+    // the part of the glass the pen uses to reach the whole display (frame fractions, as it is held)
+    const hu = S.used, band = hu && (hu[2] - hu[0] < 0.999 || hu[3] - hu[1] < 0.999);
+    if (band) {
+      const [bx0, by0] = Hybrid.toView(f, hu[0], hu[1]), [bx1, by1] = Hybrid.toView(f, hu[2], hu[3]);
+      ctx.setLineDash([7, 4]); ctx.strokeStyle = C.area; ctx.lineWidth = 2;
+      ctx.strokeRect(Math.min(bx0, bx1), Math.min(by0, by1), Math.abs(bx1 - bx0), Math.abs(by1 - by0));
+      ctx.setLineDash([]);
+    }
+    tag(ctx, band ? "HYBRID: KEYBOARD + TOUCHPAD, PEN INSIDE THE BOX" : "HYBRID: KEYBOARD + TOUCHPAD, PEN EVERYWHERE",
+        f.x + 6, f.y + f.h + 8, C.area);
     statics[cv.id] = ctx.getImageData(0, 0, cv.width, cv.height);
     return;
   }
