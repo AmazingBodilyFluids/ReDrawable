@@ -276,6 +276,15 @@ class Api:
     def install_key(self, password):
         return self._engine.install_key(password)
 
+    def pair_answer(self, accept):
+        self._engine.pair_answer(bool(accept))
+
+    def cfg_answer(self, fresh):
+        self._engine.cfg_answer(bool(fresh))
+
+    def forget_tablet(self):
+        return self._engine.forget_tablet()
+
     def finish_onboarding(self):
         self._engine.finish_onboarding()
 

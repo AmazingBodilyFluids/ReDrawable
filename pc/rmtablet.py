@@ -45,9 +45,11 @@ BTN_TOOL_PEN, BTN_TOOL_RUBBER, BTN_TOUCH, BTN_STYLUS = 0x140, 0x141, 0x14A, 0x14
 class Tablet:
     """SSH session to the tablet plus the rmpp-pen helper."""
 
-    def __init__(self, host, user, password, port=22, keyfile=None, host_key=None, patient=False):
+    def __init__(self, host, user, password, port=22, keyfile=None, host_key=None, patient=False, own_keys=False):
         """host_key ("type base64", as server_key() gives it): only log in to the tablet with that
-        SSH host key (for Wi-Fi, where another machine could answer at the address)."""
+        SSH host key. The app always gives one, on the cable too; without it whatever answers at
+        the address is accepted (the command-line tool, which the user points by hand).
+        own_keys: also offer the user's own ~/.ssh keys and SSH agent (command-line tool only)."""
         import paramiko  # imported lazily so the unit tests run without it
         self.host = host
         self.client = paramiko.SSHClient()
@@ -59,8 +61,8 @@ class Tablet:
         else:
             self.client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
         self.client.connect(host, port=port, username=user, password=password,
-                            key_filename=keyfile, look_for_keys=keyfile is None and password is None,
-                            allow_agent=password is None, timeout=8, compress=False)
+                            key_filename=keyfile, look_for_keys=own_keys and keyfile is None and password is None,
+                            allow_agent=own_keys and password is None, timeout=8, compress=False)
         # Patient (Wi-Fi): no stretch of silence ends the session. Nothing is sent while the
         # tablet is quiet, because unanswered packets are what make the PC's TCP give up on a
         # link that is only stalled (the tablet's Wi-Fi power saving pauses it for seconds).
@@ -894,17 +896,90 @@ def monitors():
 
 # --------------------------------------------------------------------------- commands
 
+CONFIG_BACKUP = ".bak"
+_config_lock = threading.Lock()
+# What the last load_config() found: "" (fine, or no file yet), "backup" (the file was unreadable
+# and the backup was used) or "unreadable" (neither could be read). The app shows it and, for
+# "unreadable", writes nothing until the user says to start afresh.
+config_state = {"problem": "", "detail": ""}
+
+
+def _read_config(path):
+    with open(path, encoding="utf-8") as f:
+        data = json.load(f)
+    if not isinstance(data, dict):
+        raise ValueError("settings file is not a JSON object")
+    return data
+
+
 def load_config():
+    """The saved settings. No file: {} (a first start). A file that can't be read is never taken
+    for an empty one: the backup from the save before is used, and config_state says so."""
     try:
-        with open(CONFIG_PATH) as f:
-            return json.load(f)
+        data = _read_config(CONFIG_PATH)
+        config_state.update(problem="", detail="")
+        return data
+    except FileNotFoundError:
+        config_state.update(problem="", detail="")
+        return {}
+    except (OSError, ValueError) as ex:
+        why = str(ex)
+    try:
+        data = _read_config(CONFIG_PATH + CONFIG_BACKUP)
+        config_state.update(problem="backup", detail=why)
+        return data
     except (OSError, ValueError):
+        config_state.update(problem="unreadable", detail=why)
         return {}
 
 
+def set_aside_config():
+    """Move an unreadable settings file out of the way (kept, never deleted). Returns its new path or ""."""
+    kept = f"{CONFIG_PATH}.unreadable-{time.strftime('%Y%m%d-%H%M%S')}"
+    try:
+        os.replace(CONFIG_PATH, kept)
+        return kept
+    except OSError:
+        return ""
+
+
+def _replace(src, dst):
+    for attempt in range(5):  # Windows: a virus scanner or indexer can hold the file for a moment
+        try:
+            os.replace(src, dst)
+            return
+        except PermissionError:
+            if attempt == 4:
+                raise
+            time.sleep(0.05 * (attempt + 1))
+
+
 def save_config(cfg):
-    with open(CONFIG_PATH, "w") as f:
-        json.dump(cfg, f, indent=2)
+    """Write the settings so that a crash or a full disk can't leave half a file: the new text goes
+    to a file beside it, is flushed to disk, then swapped in. The version before is kept as the
+    backup, but only if it was readable."""
+    text = json.dumps(cfg, indent=2)
+    with _config_lock:
+        tmp = CONFIG_PATH + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(text)
+            f.flush()
+            try:
+                os.fsync(f.fileno())
+            except OSError:
+                pass
+        try:
+            _read_config(CONFIG_PATH)
+        except (OSError, ValueError):
+            pass  # nothing worth keeping as the backup
+        else:
+            try:
+                import shutil
+                shutil.copyfile(CONFIG_PATH, CONFIG_PATH + CONFIG_BACKUP + ".tmp")
+                _replace(CONFIG_PATH + CONFIG_BACKUP + ".tmp", CONFIG_PATH + CONFIG_BACKUP)
+            except OSError as ex:
+                print("settings backup not written:", ex, flush=True)
+        _replace(tmp, CONFIG_PATH)
 
 
 def connect(args):
@@ -912,7 +987,7 @@ def connect(args):
     password = args.password or os.environ.get("RM_PASSWORD")
     try:
         # with no password given, try --key, ~/.ssh/id_* and the SSH agent first
-        tab = Tablet(args.host, args.user, password, keyfile=args.key)
+        tab = Tablet(args.host, args.user, password, keyfile=args.key, own_keys=True)
     except paramiko.AuthenticationException:
         if password is not None or args.key:
             raise

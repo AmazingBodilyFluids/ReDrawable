@@ -93,6 +93,7 @@ function status() {
     else bits.push("The tablet screen was closed on the tablet, so your notebooks are showing.");
     return { dot: "ok", lbl: "Connected", title: S.output ? "Ready. Draw away." : "Connected", text: bits.join(" ") };
   }
+  if (st.kind === "ask") return { dot: "warn", lbl: "Not paired", title: st.text, text: "This is not the tablet this app is paired with." };
   if (st.kind === "connecting") return { dot: "busy", lbl: "Connecting", title: "Connecting…", text: st.text };
   if (st.kind === "error") return { dot: "err", lbl: "Problem", title: "Couldn't connect", text: st.text };
   if (!S.cfg.onboarded) return { dot: "warn", lbl: "Setup", title: "Let's set up your tablet", text: "The setup guide walks you through it step by step." };
@@ -103,6 +104,53 @@ function status() {
     text: "Is developer mode on? The setup guide (?) helps." };
   return { dot: "", lbl: "Waiting", title: "No device detected",
     text: S.cfg.wifi && S.cfg.wifi_host ? `Plug in the cable, or press Connect to use Wi-Fi (${S.cfg.wifi_host}).` : "Plug in the USB cable and unlock the tablet." };
+}
+
+// ------------------------------------------------------------------ questions
+
+// One small card for the two things the app must not decide alone: a tablet with an unknown SSH
+// key on the cable (pair it, or leave it), and a settings file that can't be read (start afresh,
+// or leave it untouched). Titles only; the reasons are in the tooltips.
+let askShown = "";
+function renderAsk() {
+  let q = null;
+  if (S.cfg_problem === "unreadable") q = { id: "cfg",
+    title: "Settings file unreadable", tip: "Nothing is saved until you choose. Start afresh keeps the old file beside the new one.",
+    rows: [["file", S.cfg_path]], no: "Leave it", yes: "Start afresh",
+    noTip: "Nothing is written. Changes made now are lost when the app closes.", yesTip: "Default settings. The unreadable file is kept, renamed.",
+    answer: yes => yes ? api().cfg_answer(true) : (askShown = "cfg-left") };
+  else if (S.pair) q = { id: "pair:" + S.pair.fp,
+    title: S.pair.known ? "Different tablet on the cable" : "New tablet",
+    tip: S.pair.known ? "Its key is not the one this app paired with. Pair only if it is yours, for example after a reset."
+                      : "Not on the tablet's usual cable address, so the app asks first.",
+    rows: (S.pair.known ? [["paired", S.paired_fp]] : []).concat([["now", S.pair.fp], ["at", S.pair.host]]),
+    no: "Ignore", yes: "Pair this tablet", noTip: "Nothing changes. The app leaves this tablet alone.",
+    yesTip: "Trust this tablet from now on. Wi-Fi is switched off until you turn it on again.",
+    answer: yes => api().pair_answer(yes) };
+  const box = $("#ask");
+  if (!q || askShown === q.id || (q.id === "cfg" && askShown === "cfg-left")) {
+    if (!q) askShown = "";
+    box.classList.remove("on");
+    return;
+  }
+  if (box.dataset.q === q.id && box.classList.contains("on")) return;
+  box.dataset.q = q.id;
+  $("#askTitle").textContent = q.title;
+  $("#askTitle").dataset.tip = q.tip;
+  const rows = $("#askRows");
+  rows.textContent = "";
+  for (const [k, v] of q.rows) {
+    const a = document.createElement("i"), b = document.createElement("span");
+    a.textContent = k; b.textContent = v || "?";
+    rows.append(a, b);
+  }
+  const no = $("#askNo"), yes = $("#askYes");
+  no.textContent = q.no; yes.textContent = q.yes; no.dataset.tip = q.noTip; yes.dataset.tip = q.yesTip;
+  const done = async v => { askShown = q.id; box.classList.remove("on"); await q.answer(v); refresh(); };
+  no.onclick = () => done(false);
+  yes.onclick = () => done(true);
+  box.classList.add("on");
+  no.focus();
 }
 
 // ------------------------------------------------------------------ render
@@ -138,6 +186,12 @@ async function allowUinput() {
 
 function render() {
   const s = status();
+  renderAsk();
+  if (S.cfg_problem === "backup" && !render.backupTold) {
+    render.backupTold = true;
+    toast("Settings file was unreadable: the backup is in use");
+    api().cfg_answer(false);
+  }
   if (LINUX()) {
     $("#uinputState").textContent = S.uinput_ok ? "Allowed" : "Not allowed yet: the pen can't reach the desktop";
     $("#uinputBtn").hidden = !!S.uinput_ok;

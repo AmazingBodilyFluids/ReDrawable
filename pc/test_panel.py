@@ -104,6 +104,7 @@ def bare_engine(cfg=None):
     e.cal = None
     e.light_now, e.light_back = None, 85
     e.companion_rotation = lambda: 3
+    e.pair, e.cfg_problem, e.cfg_kept = None, "", ""
     return e
 
 
@@ -1010,7 +1011,7 @@ class WiFi(unittest.TestCase):
         self.assertFalse(e.cfg["wifi"])
 
     def test_switching_off_while_away_waits_for_the_cable(self):
-        e = self.engine(connected=False, wifi=True, wifi_host="192.168.0.100")
+        e = self.engine(connected=False, wifi=True, wifi_host="192.168.0.100", host_key="ssh-ed25519 AAAAkey")
         e.set_wifi(False)
         self.assertEqual((e.cfg["wifi"], e.cfg["wifi_off_pending"]), (False, True))
         tab = self.Tab()
@@ -1019,10 +1020,15 @@ class WiFi(unittest.TestCase):
         self.assertFalse(e.cfg["wifi_off_pending"])
 
     def test_cable_keeps_the_address_current(self):
-        e = self.engine(wifi=True, wifi_host="192.168.0.50")
+        e = self.engine(wifi=True, wifi_host="192.168.0.50", host_key="ssh-ed25519 AAAAkey")
         e.cable_chores(self.Tab("192.168.0.77"))
         self.assertEqual(e.cfg["wifi_host"], "192.168.0.77")
         self.assertEqual(e.cfg["host_key"], "ssh-ed25519 AAAAkey")
+
+    def test_cable_never_replaces_the_pinned_key(self):  # S3: it used to, on every cable connection
+        e = self.engine(wifi=True, wifi_host="192.168.0.50", host_key="ssh-ed25519 AAAAmine")
+        e.cable_chores(self.Tab("192.168.0.77"))               # some other tablet's session
+        self.assertEqual((e.cfg["host_key"], e.cfg["wifi_host"]), ("ssh-ed25519 AAAAmine", "192.168.0.50"))
 
     def test_wifi_login_needs_a_pinned_key(self):
         e = self.engine(via="wifi", connected=False, wifi=True, wifi_host="192.168.0.100")
