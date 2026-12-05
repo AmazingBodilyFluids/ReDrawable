@@ -16,15 +16,18 @@
 //   snap W X Y X Y.. replace the current/last stroke with a clean shape (digitizer fractions)
 //   panel left|right|both|off [FRAC]   side panels with shortcut buttons, FRAC of the view width each
 //   panelopen L [R]  which panels are unfolded (left, right)
-//   panelshow P [M]  P for the panels, M for the mask strip: always|hover|tap. hover: a folded panel's fold button shows only while the pen hovers
-//                    along that edge; tap: panels shown, only fingers press them, the pen draws through
+//   panelshow P M T  per kind (shortcut panels, mask, tracing): always|hover. hover: a folded panel's button shows only
+//                    while the pen hovers along that edge
+//   fingersonly P M T  per kind, 0|1: only fingers press that panel and its button, the pen draws through
 //   state pen 0|1 snap 0|1        button states owned by the PC
-//   toast TEXT       short message in the panel
+//   toast TEXT       short message: in the open shortcut panel, else a pill at the bottom edge
+//   asleep 0|1       (from main.cpp itself) the PC has been silent for 10 min on Wi-Fi: "Waiting for the PC"
 //   unlatch          show all hold keys released (the PC released them)
 //   light PCT        front light level for the bar under the panel (-1 hides it)
 // Back to the PC, on stdout: "ACT:<action>" for panel buttons and finger gestures
 // (undo, redo, smaller, bigger, brush, eraser, zoomin, zoomout, fit, down/up KEY, pen 0|1, snap 0|1).
 //   quit
+//   alive            Wi-Fi sessions only, every 20 s: the PC is still there (see Rest below)
 // Exits on stdin EOF or 5 s without "ping" (PC gone), the power button, SIGTERM/SIGHUP/SIGINT.
 
 #include <QGuiApplication>
@@ -73,20 +76,89 @@ static void set_light(int pct) {
 
 static void on_message(QtMsgType, const QMessageLogContext &, const QString &msg) {
     QByteArray m = msg.toUtf8();
-    int li = m.indexOf("LIGHT:");
-    if (li >= 0) {
-        int pct = atoi(m.constData() + li + 6);
+    // Our own lines begin with their marker. A marker further in (a QML error quoting a label,
+    // say) is ordinary text, never an action for the PC.
+    if (m.startsWith("LIGHT:")) {
+        int pct = atoi(m.constData() + 6);
         pct = pct < 0 ? 0 : pct > 100 ? 100 : pct;
         set_light(pct);
         fprintf(stdout, "ACT:lightset %d\n", pct);
         fflush(stdout);
         return;
     }
-    int at = m.indexOf("ACT:");
-    if (at >= 0) { fprintf(stdout, "%s\n", m.constData() + at); fflush(stdout); return; }
-    int lg = m.indexOf("LOG:");
-    if (lg >= 0) { fprintf(stderr, "companion: %s\n", m.constData() + lg + 4); return; }
+    if (m.startsWith("ACT:")) { fprintf(stdout, "%s\n", m.constData()); fflush(stdout); return; }
+    if (m.startsWith("LOG:")) { fprintf(stderr, "companion: %s\n", m.constData() + 4); return; }
     fprintf(stderr, "%s\n", m.constData());
+}
+
+// Wi-Fi sessions: the PC says "alive" every 20 s, because no silence ends such a session. When
+// that stops (PC asleep, crashed, out of range) the tablet keeps the screen, but:
+//   after 1 min   a "quiet" mark in run.sh's lock folder lets a new session take over;
+//   after 10 min  it rests: front light off and Wi-Fi power saving back on, until the PC is
+//                 heard again. Nothing is restarted, and the power button still ends the session.
+static const char *QUIET_MARK = "/tmp/rmpp-companion.lock/quiet";
+struct Rest {
+    bool beats = false, quiet = false, asleep = false;
+    int bl_power = -1;
+    QElapsedTimer pc;
+};
+static int read_int(const char *path) {
+    FILE *f = fopen(path, "r");
+    int v = -1;
+    if (f) { if (fscanf(f, "%d", &v) != 1) v = -1; fclose(f); }
+    return v;
+}
+static void rest_set(Rest *r, QObject *root, bool asleep) {
+    char path[96];
+    snprintf(path, sizeof path, "%s/bl_power", FRONTLIGHT);
+    FILE *f;
+    if (asleep) {
+        r->bl_power = read_int(path);
+        if ((f = fopen(path, "w"))) { fprintf(f, "4\n"); fclose(f); }
+    } else if (r->bl_power >= 0 && (f = fopen(path, "w"))) { fprintf(f, "%d\n", r->bl_power); fclose(f); }
+    if (system(asleep ? "iw dev wlan0 set power_save on 2>/dev/null" : "iw dev wlan0 set power_save off 2>/dev/null") != 0) {}
+    r->asleep = asleep;
+    fprintf(stderr, asleep ? "companion: no word from the PC for 10 min, resting\n" : "companion: the PC is back\n");
+    QMetaObject::invokeMethod(root, "command", Q_ARG(QVariant, QString(asleep ? "asleep 1" : "asleep 0")));
+}
+static void rest_heard(Rest *r, QObject *root) {
+    r->pc.restart();
+    if (r->quiet) { r->quiet = false; unlink(QUIET_MARK); }
+    if (r->asleep) rest_set(r, root, false);
+}
+static void rest_check(Rest *r, QObject *root) {
+    if (!r->beats) return;
+    qint64 ms = r->pc.elapsed();
+    if (!r->quiet && ms > 60 * 1000) {
+        r->quiet = true;
+        FILE *f = fopen(QUIET_MARK, "w");
+        if (f) fclose(f);
+        fprintf(stderr, "companion: no word from the PC for 1 min\n");
+    }
+    if (!r->asleep && ms > 10 * 60 * 1000) rest_set(r, root, true);
+}
+
+// The firmware this runs on, for the log: the fast pen mode below leans on a class reMarkable does
+// not document, so a failure after a tablet update should be traceable to the version.
+static void log_firmware() {
+    char line[256] = "", ver[128] = "?";
+    if (FILE *f = fopen("/etc/os-release", "r")) {
+        while (fgets(line, sizeof line, f))
+            if (!strncmp(line, "IMG_VERSION=", 12)) {
+                const char *v = line + 12 + (line[12] == '"');   // the value is quoted
+                snprintf(ver, sizeof ver, "%s", v);
+                break;
+            }
+        fclose(f);
+    }
+    ver[strcspn(ver, "\"\r\n")] = 0;
+    char machine[128] = "?";
+    if (FILE *f = fopen("/sys/devices/soc0/machine", "r")) {
+        if (!fgets(machine, sizeof machine, f)) snprintf(machine, sizeof machine, "?");
+        fclose(f);
+    }
+    machine[strcspn(machine, "\r\n")] = 0;
+    fprintf(stderr, "companion: firmware %s on %s\n", ver, machine);
 }
 
 static int sigpipe[2];
@@ -117,8 +189,24 @@ extern const char *COMPANION_QML;
 // is created here through its exported constructor and checked through Qt's meta-object system
 // before use. Anything unexpected and the app simply keeps the default (slower) mode.
 // COMPANION_NO_PENMODE=1 turns it off.
+// A start that dies inside this function leaves TRYING behind, and every later start skips the
+// fast mode (the slower default mode works without it) until the tablet restarts and /tmp is new.
+static const char *TRYING = "/tmp/rmpp-companion/penmode.trying";
+static QQuickItem *try_pen_mode_item(QQuickItem *parent);
 static QQuickItem *make_pen_mode_item(QQuickItem *parent) {
     if (getenv("COMPANION_NO_PENMODE")) return nullptr;
+    if (access(TRYING, F_OK) == 0) {
+        fprintf(stderr, "companion: pen mode skipped: the last start crashed in it\n");
+        return nullptr;
+    }
+    if (FILE *f = fopen(TRYING, "w")) fclose(f);
+    QQuickItem *item = try_pen_mode_item(parent);
+    if (!item) unlink(TRYING);   // refused in an orderly way: nothing to remember
+    // Still here two seconds on, with frames drawn in the new mode: it works on this firmware.
+    else QTimer::singleShot(2000, item, [] { unlink(TRYING); });
+    return item;
+}
+static QQuickItem *try_pen_mode_item(QQuickItem *parent) {
     void *lib = dlopen("/usr/lib/plugins/scenegraph/libqsgepaper.so", RTLD_NOW | RTLD_NOLOAD);
     if (!lib) { fprintf(stderr, "companion: pen mode: epaper plugin not loaded\n"); return nullptr; }
     using Ctor = void (*)(void *, QQuickItem *);
@@ -155,6 +243,7 @@ int main(int argc, char **argv) {
     setvbuf(stdout, nullptr, _IOLBF, 0);
     setvbuf(stderr, nullptr, _IONBF, 0);
     qInstallMessageHandler(on_message);
+    log_firmware();
     QGuiApplication app(argc, argv);
     if (pipe(sigpipe) == 0) {
         for (int s : {SIGTERM, SIGHUP, SIGINT}) std::signal(s, on_signal);
@@ -162,6 +251,8 @@ int main(int argc, char **argv) {
         QObject::connect(sn, &QSocketNotifier::activated, &app, [] { QGuiApplication::quit(); });
     }
     std::signal(SIGPIPE, SIG_IGN);
+    // an orderly exit (quit, EOF, a signal) inside those two seconds is not a failed start
+    QObject::connect(&app, &QCoreApplication::aboutToQuit, &app, [] { unlink(TRYING); });
 
     QQmlApplicationEngine engine;
     // the app's name on the panel, in EB Garamond (OFL) as on the PC; only its ten letters are embedded
@@ -299,7 +390,12 @@ int main(int argc, char **argv) {
         }
     });
     watchdog->start(1000);
-    QObject::connect(in, &QSocketNotifier::activated, &app, [buf, root, in, heard] {
+    auto *rest = new Rest;
+    rest->pc.start();
+    auto *restTimer = new QTimer(&app);
+    QObject::connect(restTimer, &QTimer::timeout, &app, [rest, root] { rest_check(rest, root); });
+    restTimer->start(5000);
+    QObject::connect(in, &QSocketNotifier::activated, &app, [buf, root, in, heard, rest] {
         heard->restart();
         char tmp[4096];
         ssize_t r;
@@ -315,8 +411,11 @@ int main(int argc, char **argv) {
             QString line = QString::fromUtf8(buf->left(nl)).trimmed();
             buf->remove(0, nl + 1);
             if (line == "quit") { QGuiApplication::quit(); return; }
-            if (line == "ping") continue;
-            if (!line.isEmpty()) QMetaObject::invokeMethod(root, "command", Q_ARG(QVariant, line));
+            if (line == "ping") continue;   // on Wi-Fi these come from run.sh, not from the PC
+            if (line.isEmpty()) continue;
+            rest_heard(rest, root);
+            if (line == "alive") { rest->beats = true; continue; }
+            QMetaObject::invokeMethod(root, "command", Q_ARG(QVariant, line));
         }
         if (eof) { in->setEnabled(false); QGuiApplication::quit(); }
     });

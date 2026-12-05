@@ -43,7 +43,7 @@ DEFAULTS = {
     # Wi-Fi: SSH over Wi-Fi is switched on over the cable (rm-ssh-over-wlan); the tablet's Wi-Fi
     # address is refreshed on every cable connection, and its SSH host key is pinned then, so a
     # Wi-Fi login only goes to the tablet that was plugged in
-    "wifi": False, "wifi_host": "", "host_key": "", "wifi_off_pending": False, "monitor": 0, "fit": "crop", "edge_lift": True,
+    "wifi": False, "wifi_host": "", "host_key": "", "paired_at": "", "wifi_off_pending": False, "monitor": 0, "fit": "crop", "hybrid_fit": "letterbox", "edge_lift": True,
     "orientation": "as-calibrated", "area": [0.0, 0.0, 1.0, 1.0], "gamma": 1.0, "threshold": 0.0,
     "tilt": True, "feedback": "indirect", "companion_rot": "Match calibration",
     # plug-and-play
@@ -59,7 +59,9 @@ DEFAULTS = {
     "panel": "left", "panel_open": True, "panel_open_right": True, "gestures": True,
     # Button: always | hover (a folded panel's fold button shows only while the pen hovers along that
     # edge; a pen tap on it opens the panel) | tap (panels shown, only fingers press them, the pen draws through)
-    "panel_show": "always",
+    "panel_show": "always",        # the corner button of the shortcut panels: always | hover (while the pen hovers there)
+    "panel_fingers": False,        # only fingers press the panel and its button; the pen draws through
+    "mask_fingers": False, "trace_fingers": False,
     "mask_show": "always",  # the same for the mask strip's corner tab and the strip
     # touch contacts bigger than this are a palm; 0 = off. In Qt's units, about 0.75 x the panel's raw
     # TOUCH_MAJOR: measured fingertips 6-16 (raw 8-21), resting palm edge 19-49 (raw 25-63)
@@ -111,12 +113,22 @@ DEFAULTS = {
     "taps": None,           # tap gestures, filled from DEFAULT_TAPS below
 }
 PANEL_PX = 302  # panel width on the tablet, in panel pixels (about 34 mm)
-STRIP_PX = PANEL_PX  # the mask and tracing image panels: as wide as the shortcut panel
 # The Move's panels are half as wide, one button across, and scroll (devices.Model.panel_cols)
 TAB_PX = 84     # one corner tab; a side's panels each have one, in a row from the corner (shortcuts, mask, image)
 # Only one kind of panel is open at a time: opening one folds the others (both shortcut panels count as one kind)
 OPEN_KEYS = ("panel_open", "panel_open_right", "mask_strip_open", "trace_strip_open")
 SHOW_KEYS = {"keys": "panel_show", "mask": "mask_show", "trace": "trace_show"}
+FINGER_KEYS = {"keys": "panel_fingers", "mask": "mask_fingers", "trace": "trace_fingers"}
+
+
+def load_show(cfg):
+    """Up to 0.15.0 "finger only" was a third value ("tap") of the show setting. It is its own
+    switch now, so it can go together with Pen hover."""
+    for kind, key in SHOW_KEYS.items():
+        if cfg.get(key) == "tap":
+            cfg[key], cfg[FINGER_KEYS[kind]] = "always", True
+        elif cfg.get(key) not in ("always", "hover"):
+            cfg[key] = "always"
 TRACE_KEYS = {"trace_opacity": "opacity", "trace_scale": "scale", "trace_x": "x", "trace_y": "y"}  # cfg -> the active image's entry
 PANEL_SLOTS = 16  # 8 rows of 2, as drawn on the tablet
 # kinds: shortcut (tap the keys), hold (keys down while held / locked), pen, snap, clear, none
@@ -234,6 +246,7 @@ if sys.platform.startswith("linux"):
     DEFAULTS["rotate_keys"] = "shift+space"
 MASK_KEYS = {"mask_contrast": "contrast", "mask_mode": "mode", "mask_invert": "invert", "mask_strength": "strength"}  # cfg -> the active mask's entry
 BUTTON_KINDS = ("shortcut", "hold", "pen", "snap", "clear", "trace", "light", "mask", "none")
+TITLE_MAX = 32  # a button or key title: the tablet sets it in up to three lines, smaller the longer it is
 MASK_N = penmask.N
 # fingers: "shortcuts" turns gestures into keys (pan = Space+drag ...); "windows" hands every
 # contact to Windows as real touch, so apps do their own scrolling, zooming and inertia; "touchpad"
@@ -298,7 +311,7 @@ def clean_buttons(btns):
                 kind, k = "none", ""
         else:
             k = ""
-        out.append({"t": str(b.get("t") or "")[:14], "kind": kind, "keys": k})
+        out.append({"t": str(b.get("t") or "")[:TITLE_MAX], "kind": kind, "keys": k})
     while len(out) < PANEL_SLOTS:
         out.append({"t": "", "kind": "none", "keys": ""})
     return out
@@ -337,7 +350,7 @@ def clean_taps(taps):
             k = "+".join(keys.parse(k)) if k else ""
         except ValueError:
             k = ""
-        out[slot] = {"t": str(t.get("t") or "")[:20] if k else "", "keys": k}
+        out[slot] = {"t": str(t.get("t") or "")[:TITLE_MAX] if k else "", "keys": k}
     return out
 
 
@@ -358,7 +371,7 @@ def clean_kb_top(top):
         except ValueError:
             k = ""
         if k:
-            out[slot] = {"t": str(t.get("t") or "")[:10], "keys": k}
+            out[slot] = {"t": str(t.get("t") or "")[:20], "keys": k}
     return out
 
 
@@ -486,6 +499,94 @@ def usb_link(host):
         return False
 
 
+def local_address(host):
+    """This PC's own address on the route to host (routing table only, nothing is sent), or ""."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as u:
+            u.connect((host, 9))
+            return u.getsockname()[0]
+    except OSError:
+        return ""
+
+
+def _windows_adapter_bus(local_ip):
+    """The bus of the Windows network adapter that owns local_ip, from its PnP device id
+    ("USB\\VID_..." gives "USB"; "PCI", "ROOT" or "SWD" for built-in and virtual ones), or ""
+    when it can't be told."""
+    import subprocess
+    if not re.fullmatch(r"[0-9.]+", local_ip):
+        return ""
+    try:
+        out = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command",
+                              f"(Get-NetIPAddress -IPAddress {local_ip} -ErrorAction Stop | Get-NetAdapter).PnPDeviceID"],
+                             capture_output=True, text=True, timeout=8,
+                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout.strip()
+    except Exception:
+        return ""
+    last = out.splitlines()[-1].strip() if out else ""
+    return last.split("\\")[0].upper() if "\\" in last else ""
+
+
+def _linux_adapter_bus(local_ip):
+    """The same on Linux, from sysfs: "USB", "PCI", ... or ""."""
+    import fcntl
+    import struct
+    try:
+        for _, name in socket.if_nameindex():
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as u:
+                try:
+                    raw = fcntl.ioctl(u.fileno(), 0x8915, struct.pack("256s", name[:15].encode()))  # SIOCGIFADDR
+                except OSError:
+                    continue
+            if socket.inet_ntoa(raw[20:24]) == local_ip:
+                link = os.path.join("/sys/class/net", name, "device", "subsystem")
+                return os.path.basename(os.path.realpath(link)).upper() if os.path.exists(link) else "VIRTUAL"
+    except Exception:
+        pass
+    return ""
+
+
+_adapter_cache = {}
+
+
+def usb_adapter(host, bus_of=None):
+    """Is the network adapter that reaches host a USB one, as the tablet's cable is? True, False,
+    or None when this system can't tell. A second check beside the pinned SSH key, for the two
+    moments when there is no pin to go by: the first pairing and sending the tablet's password.
+    Without it, a VPN or Wi-Fi network that happens to use 10.11.99.x would count as the cable."""
+    mine = local_address(host)
+    if not mine:
+        return False
+    if bus_of is None:
+        bus_of = (_windows_adapter_bus if sys.platform == "win32" else
+                  _linux_adapter_bus if sys.platform.startswith("linux") else lambda ip: "")
+        hit = _adapter_cache.get(mine)
+        if hit and time.time() - hit[0] < 30:
+            return hit[1]
+    bus = bus_of(mine)
+    ok = None if not bus else bus == "USB"
+    _adapter_cache[mine] = (time.time(), ok)
+    return ok
+
+
+def key_fingerprint(host_key):
+    """"SHA256:..." for a "type base64" host key, as ssh-keygen -l prints it."""
+    import hashlib
+    try:
+        blob = base64.b64decode(host_key.split()[1])
+    except Exception:
+        return ""
+    return "SHA256:" + base64.b64encode(hashlib.sha256(blob).digest()).decode().rstrip("=")
+
+
+class UnknownTablet(Exception):
+    """Something answered at the tablet's address with an SSH key this app has not paired with."""
+
+    def __init__(self, key, known):
+        super().__init__("unknown tablet")
+        self.key, self.known = key, known
+
+
 def port_open(host, port, timeout=0.6):
     try:
         with socket.create_connection((host, port), timeout=timeout):
@@ -568,6 +669,12 @@ def ensure_app_key():
             f.write(pub + b" rmtablet-app\n")
     with open(pub_path) as f:
         return f.read().strip()
+
+
+# Actions that type what the tablet says (the Hybrid keyboard and swipe typing) or hold a mouse
+# button (the areas under its touchpad). Panel buttons and gestures are different: they only ever
+# press what the PC's own settings assign to them.
+KEYBOARD_ACTIONS = ("key", "keytap", "swipe", "swipepick", "padbtn")
 
 
 class Companion:
@@ -657,6 +764,8 @@ class Companion:
         threading.Thread(target=self._read, args=(chan,), daemon=True).start()
         if not tab.patient:
             threading.Thread(target=self._keepalive, args=(chan,), daemon=True).start()
+        else:
+            threading.Thread(target=self._heartbeat, args=(chan,), daemon=True).start()
 
     def _read(self, chan):
         buf = b""
@@ -664,9 +773,23 @@ class Companion:
             buf += chunk
             while b"\n" in buf:
                 line, buf = buf.split(b"\n", 1)
-                self._line(line.decode(errors="replace"))
-        self._line("companion: closed")
+                self._guarded(line.decode(errors="replace"))
+            if len(buf) > 65536:  # no line is this long: drop it instead of growing without end
+                buf = b""
+        self._guarded("companion: closed")
         self.engine.changed()
+
+    def _guarded(self, line):
+        """One line from the tablet. Whatever it holds, the reader carries on: a line that makes
+        the handler fail used to end this thread, and with it every button and gesture."""
+        try:
+            self._line(line)
+        except Exception as ex:
+            self.bad_lines = getattr(self, "bad_lines", 0) + 1
+            if self.bad_lines <= 20:
+                note = f"ignored a line from the tablet ({ex.__class__.__name__}: {ex}): {line[:120]!r}"
+                self.log.append(note)
+                print("tablet screen:", note, flush=True)
 
     def _line(self, line):
         if line.startswith("ACT:"):
@@ -701,6 +824,19 @@ class Companion:
             except Exception:
                 return
             time.sleep(1)
+
+    HEARTBEAT = 20  # seconds
+
+    def _heartbeat(self, chan, wait=time.sleep):
+        # Wi-Fi: no silence ends the session, but the tablet should know whether this PC is still
+        # there. After a minute without "alive" a new session may replace this one (run.sh);
+        # after ten the tablet rests (light off, Wi-Fi power saving on) until it hears us again.
+        while not chan.closed and not chan.exit_status_ready():
+            try:
+                chan.sendall(b"alive\n")
+            except Exception:
+                return
+            wait(self.HEARTBEAT)
 
     def send(self, line):
         if self.running:
@@ -836,6 +972,12 @@ class Worker(threading.Thread):
                     e.rate.read(in_contact, now)
                 if snap:
                     self.snapper.tick()
+        except UnknownTablet as ex:
+            # Not the paired tablet: no login was tried. The page asks (pair_answer); until then
+            # the watcher leaves the cable alone.
+            e.retry_at = time.time() + 3600
+            e.pair = {"key": ex.key, "fp": key_fingerprint(ex.key), "host": e.cfg["host"], "known": ex.known}
+            e.set_status("ask", e.explain(ex))
         except Exception as ex:  # auth, network, helper problems
             # back off before the watcher tries again; a refused key won't fix itself
             e.retry_at = time.time() + (120 if isinstance(ex, PermissionError) else 5)
@@ -877,12 +1019,23 @@ class Engine:
         self.on_change = on_change or (lambda: None)
         self.monitors = rt.monitors()  # sets DPI awareness on Windows before any window opens
         saved = rt.load_config()
+        # A settings file that can't be read is never taken for an empty one (it used to be, and
+        # the next save then replaced every setting, profile and calibration with the defaults).
+        # "backup": the save before was readable and is used; the bad file is kept beside it.
+        # "unreadable": nothing is written until the user picks Start afresh (cfg_answer).
+        self.cfg_problem = rt.config_state["problem"]
+        self.cfg_kept = rt.set_aside_config() if self.cfg_problem == "backup" else ""
+        if self.cfg_problem:
+            print(f"settings: {rt.CONFIG_PATH} could not be read ({rt.config_state['detail']}); "
+                  + ("using the backup" if self.cfg_problem == "backup" else "nothing is saved until you choose"), flush=True)
+        self.pair = None         # a tablet with an unknown SSH key is on the cable: {"key", "fp", "host", "known"}
         self.cfg = dict(DEFAULTS, **saved.get("gui", {}))
         if "autoconnect" in saved.get("gui", {}):  # settings from the old tkinter window
             self.cfg.setdefault("auto_connect", saved["gui"]["autoconnect"])
         if self.cfg.get("panel_buttons") == OLD_DEFAULT_BUTTONS:
             self.cfg["panel_buttons"] = DEFAULT_BUTTONS
         load_profiles(self.cfg)
+        load_show(self.cfg)
         linux_keys(self.cfg)
         if "mask_side" not in saved.get("gui", {}):  # it used to sit opposite the one panel
             self.cfg["mask_side"] = "left" if self.cfg.get("panel") == "right" else "right"
@@ -987,7 +1140,11 @@ class Engine:
             "cal_modes": {k: v["label"] for k, v in CAL_MODES.items()},
             "rotations": list(ROTATIONS), "aspect": self.mapper.oriented_aspect(),
             "used": self.mapper.used_region(), "pressure_max": self.mapper.absinfo["PRESSURE"]["max"],
-            "has_key": os.path.exists(APP_KEY), "screen_log": list(self.companion.log)[-12:],
+            "has_key": os.path.exists(APP_KEY),
+            "pair": self.pair and {"fp": self.pair["fp"], "known": self.pair["known"], "host": self.pair["host"]},
+            "paired_fp": key_fingerprint(self.cfg.get("host_key") or ""),
+            "cfg_problem": self.cfg_problem, "cfg_kept": self.cfg_kept, "cfg_path": rt.CONFIG_PATH,
+            "screen_log": list(self.companion.log)[-12:],
             "position": self.position(), "position_mismatch": self.position_mismatch(),
             "snap_last": self.snap_last, "last_action": self.last_action, "held_keys": sorted(self.keys.held),
             "view": self.view_size(), "panel_px": self.panel_px(), "panel_cols": self.model.panel_cols, "tab_px": TAB_PX,
@@ -1012,6 +1169,8 @@ class Engine:
         out["gev"] = [[n, g] for n, at, g in list(self.gestures_seen) if now - at < 3]
         if self.cfg.get("input_mode") == "hybrid":  # keys held, or tapped in the last 0.4 s
             out["keys"] = [k for k, (at, held) in list(self.kb_seen.items()) if (held and k in self.keys.held) or now - at < 0.4]
+            if self.touchpad:  # the pad's button areas, while held
+                out["keys"] += ["pad" + n for n in sorted(self.touchpad.held)]
         w = self.worker
         s = w.latest if w else None
         # the reports in between, thinned to what a picture needs: [p, q, pressure 0..1024 (0 = hover), tilt x, tilt y]
@@ -1066,8 +1225,10 @@ class Engine:
                 val = clean_taps(val)
             if key == "kb_top":
                 val = clean_kb_top(val)
-            if key in SHOW_KEYS.values() and val not in ("always", "hover", "tap"):
+            if key in SHOW_KEYS.values() and val not in ("always", "hover"):
                 val = "always"
+            if key in FINGER_KEYS.values():
+                val = bool(val)
             if key == "mask_show" and val == "hover":  # starts folded: its tab shows on hover
                 self.cfg["mask_strip_open"] = False
             if key == "trace_show" and val == "hover":
@@ -1093,6 +1254,7 @@ class Engine:
                 self.keys.release_all()  # keys held on the keyboard screen end with it
                 if self.touchpad:
                     self.touchpad.mute()
+                    self.touchpad.release_holds()
             if key == "touchpad_speed":
                 val = max(0.2, min(3.0, float(val)))
             if key == "pad_gestures" and val not in ("mixed", "drawing", "windows"):
@@ -1140,9 +1302,11 @@ class Engine:
             self.refresh_mapper()
             self.save()
         if key in ("companion_rot", "panel", "panel_open", "panel_open_right", "panel_show", "mask_show", "mask_panel", "mask_strip_open", "mask_side",
+                   "panel_fingers", "mask_fingers", "trace_fingers",
                    "trace_panel", "trace_side", "trace_strip_open", "trace_show"):
             self.refresh_mapper()
         if key in ("area", "companion_rot", "trail_ms", "output", "snap", "panel", "panel_open", "panel_open_right", "panel_show", "mask_show",
+                   "panel_fingers", "mask_fingers", "trace_fingers",
                    "panel_buttons", "panel_buttons_right", "mask_side", "gestures", "swipe_step", "palm_size", "panel_profiles", "panel_profile",
                    "paper", "paper_mm", "trace_file", "trace_opacity", "trace_scale", "trace_x", "trace_y",
                    "trace_adjust", "mask_on", "mask_invert", "mask_panel", "mask_strip_open",
@@ -1200,8 +1364,8 @@ class Engine:
         return bool(self.cfg.get("panel_open" if side == "left" else "panel_open_right", True))
 
     def panel_fingers_only(self):
-        """Button: Finger only. The panels stay shown, the pen draws through them."""
-        return self.cfg.get("panel_show") == "tap"
+        """Finger tap only: the panels stay shown, the pen draws through them."""
+        return self.kind_fingers("keys")
 
     def panel_px(self):
         """Width of a tablet panel in panel pixels: half on a model with one button across."""
@@ -1223,7 +1387,7 @@ class Engine:
 
     def strip_frac(self):
         """Share of the tablet the open mask panel keeps from the pen, or 0."""
-        if not self.strip_avail() or not self.cfg.get("mask_strip_open") or self.cfg.get("mask_show") == "tap":
+        if not self.strip_avail() or not self.cfg.get("mask_strip_open") or self.kind_fingers("mask"):
             return 0.0  # Finger only: the pen draws through it
         return self.panel_px() / self.view_size()[0]
 
@@ -1256,8 +1420,12 @@ class Engine:
         return bool(self.cfg.get("mask_strip_open" if kind == "mask" else "trace_strip_open"))
 
     def kind_show(self, kind):
-        """A panel kind's Button setting: always | hover | tap."""
+        """A panel kind's Show button setting: always | hover."""
         return self.cfg.get(SHOW_KEYS[kind]) or "always"
+
+    def kind_fingers(self, kind):
+        """Finger tap only for a panel kind: the pen draws through the panel and its button."""
+        return bool(self.cfg.get(FINGER_KEYS[kind]))
 
     def open_kind(self, side):
         """The kind of panel open on this side, or ""."""
@@ -1274,7 +1442,7 @@ class Engine:
     def side_reserved(self, side):
         """Share of the tablet on this side that its open panel keeps from the pen."""
         kind = self.open_kind(side)
-        if not kind or self.kind_show(kind) == "tap" or self.hybrid():
+        if not kind or self.kind_fingers(kind) or self.hybrid():
             return 0.0  # Finger only: the pen draws through the panel
         return self.panel_px() / self.view_size()[0]
 
@@ -1756,12 +1924,12 @@ class Engine:
             x = p * w if side == "left" else (1 - p) * w  # view pixels in from this side's edge
             kinds, opened = self.side_kinds(side), self.open_kind(side)
             if y < TAB_PX and 0 <= x < TAB_PX * len(kinds):
-                show = self.kind_show(kinds[int(x // TAB_PX)])
-                # Finger only: the pen never works that panel's tab. Pen hover: with every panel on the
-                # side folded, the tab is only there while the tablet shows it ("peek")
-                if show != "tap" and not (show == "hover" and not opened and side not in peek):
+                kind = kinds[int(x // TAB_PX)]
+                # Finger tap only: the pen never works that panel's tab. Pen hover: with every panel on
+                # the side folded, the tab is only there while the tablet shows it ("peek")
+                if not self.kind_fingers(kind) and not (self.kind_show(kind) == "hover" and not opened and side not in peek):
                     return True
-            if opened and self.kind_show(opened) != "tap" and x < self.panel_px():
+            if opened and not self.kind_fingers(opened) and x < self.panel_px():
                 return True
         return False
 
@@ -1822,6 +1990,12 @@ class Engine:
         if not parts:
             return
         name, arg = parts[0], parts[1] if len(parts) > 1 else ""
+        if any(w.strip("+-").lower() in ("nan", "inf", "infinity") for p in parts[1:] for w in p.split(",")):
+            return  # not a number any tablet screen sends; stored, it would break the settings file
+        if name in KEYBOARD_ACTIONS and not self.hybrid():
+            # Typing belongs to the Hybrid keyboard. In Tablet mode, or with the tablet screen not
+            # running, nothing coming from the tablet may press keys of its own choosing.
+            return
         if name in ("pan", "rotate", "tap", "undo", "redo", "zoomin", "zoomout", "inkcleared"):
             self.gestures_n += 1  # every step, moves too: the sample image follows them
             self.gestures_seen.append([self.gestures_n, time.time(), a])
@@ -1836,9 +2010,12 @@ class Engine:
             self.set("input_mode", arg)
         elif name == "kbturn":  # the rotate button on the keyboard / touchpad screens
             self.keys.release_all()
+            if self.touchpad:
+                self.touchpad.release_holds()
             with self.lock:
                 self.cfg["kb_turn"] = arg == "1"
                 self.save()
+            self.refresh_mapper()  # the pen follows the turn: up as the tablet is held is up on the display
             return
         elif name == "kbhl":  # the key-highlight toggle next to the mode tab
             with self.lock:
@@ -1850,6 +2027,10 @@ class Engine:
                 self.cfg["swipe_type"] = arg == "1"
                 self.save()
             self.changed()
+            return
+        elif name == "padbtn":  # a finger on (1) or off (0) the left / right area under Hybrid's touchpad
+            if len(parts) == 3 and arg in ("left", "right") and parts[2] in ("0", "1") and self.make_touchpad():
+                self.touchpad.hold(arg, parts[2] == "1")
             return
         elif name == "key" and len(parts) == 3:  # the keyboard screen's Shift / Ctrl / Alt / Win: down 1, up 0
             self.kb_seen[arg] = [time.time(), parts[2] == "1"]
@@ -2048,23 +2229,58 @@ class Engine:
         self.changed()
 
     def save(self):
-        cfg = rt.load_config()
-        cfg["gui"] = {k: self.cfg[k] for k in DEFAULTS if k in self.cfg}
-        if self.calibration is not None:
-            cfg["calibration"] = self.calibration
-        else:
-            cfg.pop("calibration", None)  # e.g. a Move plugged in after a Paper Pro: kept in "calibrations"
-        cfg["calibrations"] = self.calibrations
-        rt.save_config(cfg)
+        with self.lock:  # every save, whoever calls it: two at once could interleave their writes
+            if self.cfg_problem == "unreadable":
+                return  # the unreadable file stays as it is until the user decides (cfg_answer)
+            cfg = rt.load_config()
+            if rt.config_state["problem"] == "unreadable":  # it went bad while the app was running
+                self.cfg_kept = rt.set_aside_config()
+                cfg = {}
+            cfg["gui"] = {k: self.cfg[k] for k in DEFAULTS if k in self.cfg}
+            if self.calibration is not None:
+                cfg["calibration"] = self.calibration
+            else:
+                cfg.pop("calibration", None)  # e.g. a Move plugged in after a Paper Pro: kept in "calibrations"
+            cfg["calibrations"] = self.calibrations
+            try:
+                rt.save_config(cfg)
+            except OSError as ex:
+                print("settings not saved:", ex, flush=True)
+
+    def cfg_answer(self, fresh):
+        """The answer to "the settings file can't be read": start afresh (the file is moved aside
+        and kept) or, with fresh false, just dismiss the note that the backup was used."""
+        with self.lock:
+            if self.cfg_problem == "unreadable" and fresh:
+                self.cfg_kept = rt.set_aside_config()
+                self.cfg_problem = ""
+                self.save()
+            elif self.cfg_problem == "backup":
+                self.cfg_problem = ""
+        self.changed()
+
+    def kb_turned(self):
+        """Hybrid upright: the keyboard and touchpad are drawn a quarter turn against the tablet
+        screen, and the tablet is held that way."""
+        return self.hybrid() and bool(self.cfg.get("kb_turn"))
 
     def build_mapper(self, absinfo):
         cal = self.calibration or {}
+        area, turn = tuple(self.effective_area()), self.kb_turned()
+        if turn:  # the same rectangle of the glass, in the held frame's axes (see Mapper.held)
+            x0, y0, x1, y1 = area
+            area = (y0, 1 - x1, y1, 1 - x0)
         mon = self.monitors[min(int(self.cfg["monitor"]), len(self.monitors) - 1)]
-        return rt.Mapper(absinfo=absinfo, monitor=mon, orientation=self.cfg["orientation"], fit=self.cfg["fit"],
+        fit = self.cfg["fit"]
+        if self.hybrid():
+            # Hybrid has its own Fit: Whole tablet unless Fill is chosen, never Stretch, landscape or
+            # upright (Ted, 2026-12-05: upright, Stretch pulled every stroke 2.4 times wider).
+            fit = "crop" if self.cfg.get("hybrid_fit") == "crop" else "letterbox"
+        return rt.Mapper(absinfo=absinfo, monitor=mon, orientation=self.cfg["orientation"], fit=fit,
                          swap=cal.get("swap", False), flip_u=cal.get("flip_u", False), flip_v=cal.get("flip_v", False),
                          homography=cal.get("homography"), correction=cal.get("correction"), aspect=cal.get("aspect"),
                          pressure_gamma=float(self.cfg["gamma"]), pressure_threshold=float(self.cfg["threshold"]),
-                         area=tuple(self.effective_area()), edge_lift=bool(self.cfg["edge_lift"]),
+                         area=area, turn=turn, edge_lift=bool(self.cfg["edge_lift"]),
                          invert_tilt_y=(self.pen or {}).get("invert_tilt_y", True),
                          panel_aspect=self.model.aspect)
 
@@ -2105,8 +2321,8 @@ class Engine:
                         link = ssh = True
                         self.via = "wifi"
                         self.wifi_lost = 0
-                    else:
-                        self.maybe_search_wifi()
+                    # no search for a moved tablet here: that scans the whole local network, and this
+                    # branch runs unasked on whatever network the PC is on. Connect starts the search.
                 elif not ssh and self.cfg.get("wifi") and self.cfg.get("wifi_host") and self.wifi_go:
                     if time.time() > self.wifi_go and not self.wifi_up:
                         self.wifi_go = 0
@@ -2141,31 +2357,58 @@ class Engine:
                 if not link:
                     self.manual_off = False  # unplugged: the next plug-in connects again
                     self.retry_at = 0
+                    self.pair = None  # the question was about that tablet
                     if not self.connected:
                         self.set_status("idle", "Waiting for the tablet: plug in the USB cable" + (
                             ", or press Connect to use Wi-Fi" if self.cfg.get("wifi") else ""))
                 self.changed()
             if (ssh and self.cfg["onboarded"] and (self.cfg["auto_connect"] or self.via == "wifi" or self.cfg.get("cable_switch"))
-                    and not self.manual_off
+                    and not self.manual_off and not self.pair
                     and time.time() >= self.retry_at and not (self.worker and self.worker.is_alive())):
                 self.connect()
             self._stop.wait(1.0)
 
     def open_tablet(self):
-        import paramiko
+        """Log in to the tablet. Wherever it answers, cable included, it must show the SSH key this
+        app paired with: an address alone proves nothing (a VPN or another network can use the
+        cable's 10.11.99.x range). A different key stops here and the page asks: Pair or Ignore."""
         errors = []
-        keys = [k for k in (self.cfg["key"], APP_KEY if os.path.exists(APP_KEY) else None) if k] + [None]
         wifi = self.via == "wifi"
-        if wifi and not self.cfg.get("host_key"):
+        pinned = self.cfg.get("host_key") or ""
+        if wifi and not pinned:
             raise PermissionError("Wi-Fi needs one cable connection first, to learn the tablet's SSH key")
+        # The app's own key and, if one is set, the Key file. Never the user's other keys or the
+        # SSH agent: offering those tells whatever answers which keys this user holds.
+        keys = [k for k in (self.cfg["key"], APP_KEY if os.path.exists(APP_KEY) else None) if k]
+        if not keys:
+            raise PermissionError("no login key yet")
+        import paramiko
         host = self.cfg["wifi_host"] if wifi else self.cfg["host"]
+        first = ""
+        if not pinned:
+            # Never paired (or settings from before pairing existed). The cable's own address on a
+            # USB adapter is taken as the tablet, once, and its key is pinned from here on.
+            # Anything else has to be confirmed on the page.
+            first = ssh_host_key(host) or ""
+            if not first:
+                raise TimeoutError("timed out")
+            if not (host.startswith("10.11.99.") and usb_link(host) and usb_adapter(host) is not False):
+                raise UnknownTablet(first, known=False)
         for key in keys:
             try:
-                # Over the cable the tablet is whatever is plugged in (a reset makes new host keys);
-                # over Wi-Fi only the tablet whose key was pinned on the cable is trusted.
                 tab = rt.Tablet(host, self.cfg["user"], None, keyfile=key,
-                                host_key=self.cfg["host_key"] if wifi else None, patient=wifi)
-                return tab, tab.install_helper()
+                                host_key=pinned or first, patient=wifi)
+                info = tab.install_helper()
+                if first:
+                    with self.lock:
+                        self.cfg.update(host_key=first, paired_at=time.strftime("%Y-%m-%d"))
+                        self.save()
+                    print("paired with the tablet on the cable:", key_fingerprint(first), flush=True)
+                return tab, info
+            except paramiko.BadHostKeyException as ex:
+                if wifi:
+                    raise
+                raise UnknownTablet(f"{ex.key.get_name()} {ex.key.get_base64()}", known=True)
             except paramiko.AuthenticationException as ex:
                 errors.append(ex)
             except paramiko.SSHException as ex:
@@ -2175,11 +2418,70 @@ class Engine:
                     raise
         raise PermissionError("the tablet refused the login key")
 
+    def pair_answer(self, accept):
+        """The answer to "Different tablet on the cable". Pair: this tablet's key replaces the
+        pinned one (Wi-Fi goes off: the address and the switch belonged to the other tablet).
+        Ignore: nothing changes, and the app leaves the cable alone until it is plugged in again."""
+        with self.lock:
+            p, self.pair = self.pair, None
+            if not p:
+                return
+            if accept:
+                if not (self.via == "usb" and ssh_host_key(p["host"]) == p["key"]):
+                    self.set_status("error", "The tablet on the cable changed before pairing. Unplug it and plug it in again.")
+                    return
+                self.cfg.update(host_key=p["key"], paired_at=time.strftime("%Y-%m-%d"), wifi=False, wifi_host="",
+                                wifi_off_pending=False)
+                self.save()
+                print("paired with a different tablet:", p["fp"], flush=True)
+            else:
+                self.manual_off = True
+                self.set_status("idle", "Ignored. That tablet is not paired. Unplug it, or press Connect to be asked again.")
+        self.changed()
+        if accept:
+            self.connect()
+
+    def forget_tablet(self):
+        """Unpair: take this computer's key off the tablet (when it is connected), switch its SSH
+        over Wi-Fi off, delete the key here and forget the tablet's own key and address."""
+        removed = False
+        tab = self.worker.tab if self.connected and self.worker else None
+        pub = ""
+        try:
+            with open(APP_KEY + ".pub") as f:
+                pub = " ".join(f.read().split()[:2])
+        except OSError:
+            pass
+        if tab and pub:
+            try:
+                quoted = pub.replace("'", "")
+                tab.run(f"f=/home/root/.ssh/authorized_keys; [ -f $f ] && grep -vF '{quoted}' $f > $f.new; "
+                        f"[ -f $f.new ] && cat $f.new > $f && rm -f $f.new; " + self.SSH_WLAN.format("off") + " || true")
+                removed = True
+            except Exception as ex:
+                print("forget: the key stays on the tablet:", ex, flush=True)
+        self.disconnect()
+        for path in (APP_KEY, APP_KEY + ".pub"):
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+        with self.lock:
+            self.cfg.update(host_key="", paired_at="", wifi=False, wifi_host="", wifi_off_pending=False, onboarded=False)
+            self.save()
+        self.changed()
+        return {"ok": True, "removed": removed,
+                "text": "Forgotten. This computer's key is off the tablet and deleted here." if removed else
+                        "Forgotten here. The tablet wasn't connected, so this computer's key is still in its "
+                        "authorized_keys file; a factory reset or the next pairing replaces nothing there."}
+
     def explain(self, ex):
         msg = str(ex) or ex.__class__.__name__
         if ex.__class__.__name__ == "BadHostKeyException" or "not found in known_hosts" in msg:
             return ("Something at the tablet's Wi-Fi address answered with a different SSH key, so the app didn't "
                     "log in. If the tablet was reset, plug it in once to pair it again.")
+        if isinstance(ex, UnknownTablet):
+            return "Different tablet on the cable" if ex.known else "New tablet: confirm it to pair"
         if isinstance(ex, PermissionError):
             return "The tablet didn't accept this computer's key. Open Setup and repeat the password step."
         if isinstance(ex, (socket.timeout, TimeoutError, ConnectionRefusedError)) or "timed out" in msg:
@@ -2267,7 +2569,8 @@ class Engine:
 
     def maybe_search_wifi(self):
         """The tablet's Wi-Fi address has been silent a while: the router may have given it a new
-        one. Look for it (by its pinned key) at most once a minute, in the background."""
+        one. Look for it (by its pinned key) at most once a minute. Only called while a Connect
+        press is waiting for the tablet (wifi_go), never from the automatic Wi-Fi knocking."""
         now = time.time()
         self.wifi_lost = self.wifi_lost or now
         if (now - self.wifi_lost < 2 or now < self.wifi_search_at or not self.cfg.get("host_key")
@@ -2289,13 +2592,13 @@ class Engine:
         self.wifi_search.start()
 
     def cable_chores(self, tab):
-        """On every cable connection: pin the tablet's SSH key, and keep its Wi-Fi address current
-        (or switch SSH over Wi-Fi off there, if that was asked while it was away)."""
+        """On every cable connection: keep the tablet's Wi-Fi address current (or switch SSH over
+        Wi-Fi off there, if that was asked while it was away). The tablet is the paired one: the
+        login checked its key (open_tablet), and nothing here changes that pin."""
         try:
-            key = tab.server_key()
             changed = {}
-            if self.cfg.get("host_key") != key:
-                changed["host_key"] = key
+            if tab.server_key() != self.cfg.get("host_key"):
+                return
             if self.cfg.get("wifi_off_pending"):
                 tab.run(self.SSH_WLAN.format("off"))
                 changed["wifi_off_pending"] = False
@@ -2353,6 +2656,8 @@ class Engine:
         self.companion.chan = None
         self.mouse.end()
         self.keys.release_all()  # never leave Ctrl/Alt/Shift/Space (or a pan drag) held down
+        if self.touchpad:
+            self.touchpad.release_holds()  # nor a mouse button from the pad's button areas
         if worker is self.worker:
             self.output_on = False
             self.cal = None
@@ -2372,7 +2677,7 @@ class Engine:
                 self.set_status("connecting", "Cable out: looking for the tablet on Wi-Fi…")
                 self.changed()
                 return
-            if self.status[0] != "error":
+            if self.status[0] not in ("error", "ask") and not self.manual_off:
                 self.set_status("idle", "Tablet disconnected" if self.link else
                                 "Wi-Fi connection lost. The notebook app is back on the tablet." if self.via == "wifi" else
                                 "Tablet unplugged. The notebook app is back on the tablet.")
@@ -2505,6 +2810,7 @@ class Engine:
         c.send(f"panelopen {int(self.panel_open('left'))} {int(self.panel_open('right'))}")
         self.peek = set()  # the tablet hides the fold buttons again on "panelshow"
         c.send(f"panelshow {self.kind_show('keys')} {self.kind_show('mask')} {self.kind_show('trace')}")
+        c.send("fingersonly " + " ".join("1" if self.kind_fingers(k) else "0" for k in ("keys", "mask", "trace")))
         # In Windows touch and touchpad mode the tablet must keep passing fingers on: its own gestures
         # are off there anyway (nativeTouch), and "gestures 0" would mute every contact.
         native = self.touch_mode() in NATIVE_TOUCH
@@ -2612,11 +2918,21 @@ class Engine:
 
     def install_key(self, password):
         """One-time: log in with the tablet's password, add this computer's key, verify the key
-        works. The password is used once and never stored."""
+        works, and pin the tablet's own SSH key (that is the pairing). The password is used once
+        and never stored. It is only ever sent down the cable: the address must be the cable's
+        and reached through a USB adapter, and the login goes to the very key that was seen
+        first, so nothing else can take the password in between."""
         import paramiko
+        host = self.cfg["host"]
+        if not (host.startswith("10.11.99.") and usb_link(host)) or usb_adapter(host) is False:
+            return {"ok": False, "text": "Plug the tablet in with its USB cable first. The password is only sent "
+                                         "over the cable, never over Wi-Fi or another network."}
+        seen = ssh_host_key(host)
+        if not seen:
+            return {"ok": False, "text": "The tablet stopped answering. Check the cable and that the tablet is awake."}
         pub = ensure_app_key()
         try:
-            tab = rt.Tablet(self.cfg["host"], self.cfg["user"], password)
+            tab = rt.Tablet(host, self.cfg["user"], password, host_key=seen)
         except paramiko.AuthenticationException:
             return {"ok": False, "text": "The tablet didn't accept that password. Check it on the tablet "
                                          "(it's case-sensitive) and try again."}
@@ -2635,9 +2951,17 @@ class Engine:
         if code != 0:
             return {"ok": False, "text": f"Couldn't save the key on the tablet: {err.decode(errors='replace')}"}
         try:
-            rt.Tablet(self.cfg["host"], self.cfg["user"], None, keyfile=APP_KEY).close()
+            rt.Tablet(host, self.cfg["user"], None, keyfile=APP_KEY, host_key=seen).close()
         except Exception as ex:
             return {"ok": False, "text": f"The key was saved but the test login failed: {ex}"}
+        with self.lock:
+            if self.cfg.get("host_key") != seen:  # a new or different tablet: Wi-Fi details were the old one's
+                self.cfg.update(host_key=seen, paired_at=time.strftime("%Y-%m-%d"), wifi=False, wifi_host="",
+                                wifi_off_pending=False)
+                self.save()
+            self.pair = None
+            self.retry_at = 0
+        self.changed()
         return {"ok": True, "text": "This computer can now connect without a password."}
 
     def finish_onboarding(self):
@@ -2764,13 +3088,18 @@ class Engine:
             return
         self.tablet_action(name)
 
-    def on_touchpad(self, live, pts):
+    def make_touchpad(self):
         if self.touchpad is None:
             try:
                 self.touchpad = touchpad.TouchPad(touchpad.make_pointer())
             except OSError as ex:
                 self.set_status("error", f"Touchpad mode isn't available: {ex}")
-                return
+                return False
+        return True
+
+    def on_touchpad(self, live, pts):
+        if not self.make_touchpad():
+            return
         self.touchpad.speed = float(self.cfg.get("touchpad_speed", 1.0))
         self.touchpad.flip = self.cfg.get("pad_scroll") == "down"
         self.touchpad.gesture = self.pad_gesture

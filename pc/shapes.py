@@ -205,12 +205,6 @@ def ellipse_outline(cx, cy, a, b, th, start=0.0, sweep=2 * math.pi, step=1.0):
     return out
 
 
-def _ellipse_param(cx, cy, th, a, b, p):
-    c, s = math.cos(th), math.sin(th)
-    dx, dy = p[0] - cx, p[1] - cy
-    return math.atan2((-dx * s + dy * c) / b, (dx * c + dy * s) / a)
-
-
 def _closed_polygon(R, D):
     """Corners of a closed stroke, refined by fitting a line to each side. List of vertices."""
     # start the loop at the point farthest from the centroid so it begins at a corner

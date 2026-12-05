@@ -74,6 +74,8 @@
             <div class="opt" style="display:block"><div class="range-row"><span data-tip="How long strokes stay, on the tablet and in the preview. Far right: until cleared (5-finger swipe down).">Stays for</span><input type="range" min="250" max="5250" step="250" id="trailR"><span class="v" id="trailV"></span></div></div>
             <div class="opt"><div class="tx" data-tip="What the preview draws besides the pen's position"><div class="t1">Show</div></div>
               <div class="row" id="viewTogs"><button class="btn ghost" data-flag="view_pressure" data-tip="Line width follows pressure">Pressure</button><button class="btn ghost" data-flag="view_tilt" data-tip="Ticks point where the pen leans">Tilt</button><button class="btn ghost" data-flag="view_hover" data-tip="A dotted path while the pen hovers">Hover</button></div></div>
+            <div class="opt"><div class="tx" data-tip="Wipes all ink from the tablet screen and this preview. On the tablet: five fingers swiped down."><div class="t1">Ink</div></div>
+              <button class="btn" onclick="api().clear_ink(); Ink.clear()">Clear the tablet screen</button></div>
           </div>
         </div>
         <div class="pane home-preview" id="homePrev">
@@ -100,8 +102,11 @@
             <div class="pane-title" data-tip="Which display the pen reaches. Drag a box on the picture to use part of the tablet.">Screen area</div>
             <select class="input" data-key="monitor" data-type="int" id="monSel"></select>
             <div class="opt mt"><div class="tx" id="fitTx"><div class="t1">Fit</div></div>
-              <div class="seg" data-key="fit">
-                <button data-v="crop">Fill</button><button data-v="letterbox">Whole tablet</button><button data-v="stretch">Stretch</button>
+              <div class="seg" data-key="fit" id="fitSeg">
+                <button data-v="crop" data-tip="The whole display; a slice of the tablet goes unused.">Fill</button><button data-v="letterbox" data-tip="The whole tablet; part of the display is out of reach.">Whole tablet</button><button data-v="stretch" data-tip="Whole tablet on the whole display. Warning: strokes come out slightly warped.">Stretch</button>
+              </div>
+              <div class="seg" data-key="hybrid_fit" id="fitSegH" hidden>
+                <button data-v="crop" data-tip="The whole display; a slice of the tablet goes unused.">Fill</button><button data-v="letterbox" data-tip="The whole tablet; part of the display is out of reach.">Whole tablet</button><button data-v="stretch" class="na" aria-disabled="true" data-tip="Not in Hybrid: strokes would be warped.">Stretch</button>
               </div></div>
             <div class="opt"><div class="tx"><div class="t1">Active area</div><div class="t2 mono" id="areaText"></div></div>
               <div class="row">
@@ -115,12 +120,12 @@
             <canvas class="curve" id="curve"></canvas>
             <div class="range-row mt"><span data-tip="Left: softer, a light touch draws dark. Right: firmer.">Response</span><input type="range" min="0.3" max="3" step="0.05" data-key="gamma" data-type="float"><span class="v" id="gammaV"></span></div>
             <div class="range-row mt"><span data-tip="Pressure below this draws nothing">Ignore light</span><input type="range" min="0" max="0.3" step="0.01" data-key="threshold" data-type="float"><span class="v" id="threshV"></span></div>
-            <div class="range-row mt"><span data-tip="Evens out pressure steps on fast strokes, and adds points between far-apart reports. Higher: smoother, pressure follows a little later.">Smoothing</span><input type="range" min="0" max="1" step="0.05" data-key="pressure_smooth" data-type="float"><span class="v" id="smoothV"></span></div>
-            <div class="readout mts" id="rateText" data-tip="Draw a few fast strokes, then read. Reports from the tablet, reports reaching this PC, reports per network read (median / most) and the longest wait between reads. Many per read or long waits: reports arrive in bursts."></div>
+            <div class="range-row mt"><span data-tip="Evens out pressure steps on fast strokes. Higher: smoother, and pressure follows a little later.">Smoothing</span><input type="range" min="0" max="1" step="0.05" data-key="pressure_smooth" data-type="float"><span class="v" id="smoothV"></span></div>
+            <div class="readout mts" id="rateText" data-tip="Draw fast strokes, then read: reports from the tablet, reaching this PC, per network read, and the longest wait."></div>
             <div class="opt mt" style="display:block"><div class="row between"><span class="hint" data-tip="Press hard once. The bar should get near the end.">Full range</span><button class="btn ghost" onclick="api().reset_peak()">Reset</button></div>
               <div class="meter mts"><i id="peakBar"></i></div>
               <div class="readout mts" id="peakText" style="margin:0"></div></div>
-            <div class="hint mts" data-tip="Photoshop: turn on Pen Pressure. Krita, Clip Studio: use Windows Ink." data-linux-tip="Krita, GIMP, Inkscape: pressure comes through their own tablet support. Krita on Wayland ignores the pen? Start it with QT_QPA_PLATFORM=xcb krita"><svg class="ic"><use href="#i-info"/></svg> No pressure in your app?</div>
+            <div class="hint mts" data-tip="Photoshop: turn on Pen Pressure. Krita, Clip Studio: use Windows Ink." data-linux-tip="Krita, GIMP, Inkscape use their own tablet support. Krita on Wayland: start it with QT_QPA_PLATFORM=xcb krita"><svg class="ic"><use href="#i-info"/></svg> No pressure in your app?</div>
           </div>
           <div class="pane">
             <div class="pane-title">Pen</div>
@@ -166,11 +171,13 @@
           </div>
           <div class="pane pe-panels">
             <div class="pane-title">Panels</div>
-            <div class="opt"><div class="tx" data-tip="16 buttons a side. Profile arrows switch both. The corner tab on the tablet folds a panel away. Opening one folds the mask and tracing image panels."><div class="t1">Show</div></div>
+            <div class="opt"><div class="tx" data-tip="16 buttons a side. The corner tab on the tablet folds a panel. Opening one folds Mask and Tracing."><div class="t1">Panels</div></div>
               <div class="seg" data-key="panel"><button data-v="left">Left</button><button data-v="right">Right</button><button data-v="both">Both</button><button data-v="off">Off</button></div></div>
-            <div class="opt"><div class="tx" data-tip="Default: tab always shown, pen and fingers use it. Pen hover: with that side's panels folded, the tab shows only while the pen hovers along the edge. Finger only: the pen draws through the tab and panel, only fingers use them."><div class="t1">Button</div></div>
-              <div class="seg" data-key="panel_show"><button data-v="always">Default</button><button data-v="hover">Pen hover</button><button data-v="tap">Finger only</button></div></div>
-            <div class="opt"><div class="tx" data-tip="Shows that panel unfolded and close up (scroll to see all of it). Press it again for the whole tablet. Click a button there to edit it, drag one onto another to swap."><div class="t1">Edit</div></div>
+            <div class="opt tabRowPanel"><div class="tx" data-tip="When the panel's corner button shows."><div class="t1">Show button</div></div>
+              <div class="seg" data-key="panel_show"><button data-v="always" data-tip="Always there.">Always</button><button data-v="hover" data-tip="Folded, the button shows only while the pen hovers along that edge.">Pen hover</button></div></div>
+            <div class="opt tabRowPanel"><div class="tx" data-tip="Only fingers press the panel and its button. The pen draws through them."><div class="t1">Finger tap only</div></div>
+              <label class="switch"><input type="checkbox" data-key="panel_fingers"><span class="track"></span></label></div>
+            <div class="opt"><div class="tx" data-tip="That panel close up. Press again for the whole tablet. Click a button to edit it, drag one onto another to swap."><div class="t1">Edit</div></div>
               <div class="seg" id="pmSide" data-tip="Which panel to edit"><button data-v="left" class="on">Left</button><button data-v="right">Right</button></div>
             </div>
             <div class="row between mts">
@@ -178,9 +185,10 @@
               <button class="btn ghost" id="pmReset" data-tip="This panel's buttons back to the defaults">Restore defaults</button>
             </div>
           </div>
-          <div class="pane pe-panels" id="peEditor">
-            <div class="pane-title" id="peTitle">Button</div>
-            <div class="field"><span class="lbl">Title on the button</span><input class="input" id="peName" maxlength="14" placeholder="e.g. Save"></div>
+          <!-- the button editor: a card that opens beside the button clicked in the picture (app.js, Panel.placeCard) -->
+          <div class="pane pe-card" id="peEditor" role="dialog" aria-labelledby="peTitle" hidden>
+            <div class="pe-card-head"><div class="pane-title" id="peTitle">Button</div><button class="btn ghost" id="peClose" aria-label="Close" data-tip="Close (Esc)">×</button></div>
+            <div class="field"><span class="lbl">Title on the button</span><input class="input" id="peName" maxlength="32" placeholder="e.g. Save"></div>
             <div class="field mt"><span class="lbl">What it does</span>
               <div class="kinds" id="peKinds">
                 <button data-k="shortcut" data-tip="Taps a key or combination"><b>Shortcut</b></button>
@@ -205,19 +213,17 @@
               <select class="input" id="pePreset"></select></div>
           </div>
           <div class="pane pe-gestures" hidden>
-            <div class="pane-title">Finger gestures</div>
-            <div class="opt"><div class="tx" data-tip="3 fingers: undo / redo. 2: pan, zoom. 5: rotate, reset, clear. Off while the pen is near."><div class="t1">On</div></div>
-              <label class="switch"><input type="checkbox" data-key="gestures"><span class="track"></span></label></div>
-            <div class="opt"><div class="tx" data-tip="Shortcuts: gestures send keys. Windows touch: the tablet acts as a touchscreen. Touchpad: one finger moves the cursor, tap clicks, two fingers scroll. Saved with the profile." data-linux-tip="Shortcuts: gestures send keys. Touchscreen: the tablet acts as a touchscreen. Touchpad: one finger moves the cursor, tap clicks, two fingers scroll. Saved with the profile."><div class="t1">Finger mode</div></div>
-              <div class="seg" id="profTouch"><button data-v="shortcuts">Shortcuts</button><button data-v="windows" data-linux="Touchscreen">Windows touch</button><button data-v="touchpad">Touchpad</button></div></div>
+            <div class="pane-title" data-tip="3 fingers: undo / redo. 2: pan, zoom. 5: rotate, reset, clear. Off while the pen is near.">Finger gestures
+              <label class="switch sm pt-sw" data-tip="Finger gestures on or off"><input type="checkbox" data-key="gestures" aria-label="Finger gestures"><span class="track"></span></label></div>
+            <div class="opt"><div class="tx" data-tip="What fingers on the drawing area do. Saved with the profile."><div class="t1">Finger mode</div></div>
+              <div class="seg" id="profTouch"><button data-v="shortcuts" data-tip="Gestures send keys.">Shortcuts</button><button data-v="windows" data-linux="Touchscreen" data-tip="The tablet acts as a touchscreen.">Windows touch</button><button data-v="touchpad" data-tip="One finger moves the cursor, a tap clicks, two fingers scroll.">Touchpad</button></div></div>
             <div class="range-row mt" id="tpSpeedRow" hidden><span data-tip="Cursor travel per finger travel. Tap: click. Two-finger tap: right-click. Tap, then drag: hold the button.">Touchpad speed</span><input type="range" min="0.2" max="3" step="0.1" data-key="touchpad_speed" data-type="float"><span class="v" id="tpSpeedV"></span></div>
             <div class="opt"><div class="tx" data-tip="Held for a 5-finger twist. Photoshop: r. Krita, Clip Studio: shift+space." data-linux-tip="Held for a 5-finger twist. Krita: shift+space. Apps that rotate with R: r."><div class="t1">Rotate key</div></div>
               <div class="row"><input class="input mono" id="rotKeys" data-key="rotate_keys" readonly style="width:110px" data-tip="Press Record, then the key">
                 <button class="btn blue" id="rotRecord">Record</button></div></div>
             <div class="opt"><div class="tx" data-tip="Swipe distance for each undo or redo."><div class="t1">Swipe step</div></div>
               <div class="seg" data-key="swipe_step"><button data-v="70">Short</button><button data-v="100">Medium</button><button data-v="150">Long</button></div></div>
-            <div class="row between mt"><span class="hint" id="lastAction"></span>
-              <button class="btn" onclick="api().clear_ink(); Ink.clear()" data-tip="Wipes all ink from the tablet screen">Clear the tablet screen</button></div>
+            <div class="row between mt"><span class="hint" id="lastAction"></span></div>
           </div>
           <div class="pane pe-gestures" hidden>
             <div class="pane-title" data-tip="Quick taps on the drawing area. Empty keys switch one off.">Tap gestures</div>
@@ -226,8 +232,8 @@
           <div class="pane pe-hybrid" hidden>
             <div class="opt"><div class="tx" data-tip="Two fingers on the touchpad. Also used by Touchpad finger mode."><div class="t1">Scrolling</div></div>
               <div class="seg" data-key="pad_scroll"><button data-v="up">Swipe up scrolls up</button><button data-v="down">Swipe up scrolls down</button></div></div>
-            <div class="opt"><div class="tx" data-tip="Pinch zooms in all three. Mixed: 3 fingers sideways undo / redo, 4 fingers up Task view, down desktop, sideways last app. Drawing: undo / redo only. Windows: 3 fingers as Windows' own swipes, 4 fingers sideways switch desktops."><div class="t1">Gestures</div></div>
-              <div class="seg" data-key="pad_gestures"><button data-v="mixed">Mixed</button><button data-v="drawing">Drawing</button><button data-v="windows">Windows</button></div></div>
+            <div class="opt"><div class="tx" data-tip="What three and four fingers do on the touchpad. Pinch zooms in all three."><div class="t1">Gestures</div></div>
+              <div class="seg" data-key="pad_gestures"><button data-v="mixed" data-tip="3 fingers sideways: undo / redo. 4 fingers: up Task view, down desktop, sideways last app.">Mixed</button><button data-v="drawing" data-tip="3 fingers sideways: undo / redo. Nothing else.">Drawing</button><button data-v="windows" data-tip="3 fingers: Windows' own swipes. 4 fingers sideways: switch desktops.">Windows</button></div></div>
             <div class="opt"><div class="tx" data-tip="Slide a finger across the letters to type a word (English). Also on the tablet, the button left of the highlight toggle."><div class="t1">Swipe typing</div></div>
               <label class="switch"><input type="checkbox" data-key="swipe_type"><span class="track"></span></label></div>
           </div>
@@ -243,10 +249,12 @@
             <div class="taps mt" id="topList"></div>
           </div>
           <div class="pane pe-mask" hidden>
-            <div class="opt"><div class="tx" data-tip="Side of the tablet for the mask panel and its corner tab. Off removes the tab. Opening it folds the other panels."><div class="t1">Show</div></div>
+            <div class="opt"><div class="tx" data-tip="Side of the tablet for the mask panel and its corner tab. Off removes the tab. Opening it folds the other panels."><div class="t1">Panel</div></div>
               <div class="seg maskSide"><button data-v="left">Left</button><button data-v="right">Right</button><button data-v="off">Off</button></div></div>
-            <div class="opt"><div class="tx" data-tip="Default: tab always shown, pen and fingers use it. Pen hover: with that side's panels folded, the tab shows only while the pen hovers along the edge. Finger only: the pen draws through the tab and panel, only fingers use them."><div class="t1">Button</div></div>
-              <div class="seg" data-key="mask_show"><button data-v="always">Default</button><button data-v="hover">Pen hover</button><button data-v="tap">Finger only</button></div></div>
+            <div class="opt tabRowMask"><div class="tx" data-tip="When the panel's corner button shows."><div class="t1">Show button</div></div>
+              <div class="seg" data-key="mask_show"><button data-v="always" data-tip="Always there.">Always</button><button data-v="hover" data-tip="Folded, the button shows only while the pen hovers along that edge.">Pen hover</button></div></div>
+            <div class="opt tabRowMask"><div class="tx" data-tip="Only fingers press the panel and its button. The pen draws through them."><div class="t1">Finger tap only</div></div>
+              <label class="switch"><input type="checkbox" data-key="mask_fingers"><span class="track"></span></label></div>
             <div class="prof-row">
               <div class="combo" id="maskCombo">
                 <input class="input" id="maskName" maxlength="24" placeholder="None" readonly data-tip="Click for your masks, double-click to rename" autocomplete="off" spellcheck="false">
@@ -259,18 +267,20 @@
               <button class="btn ghost" id="maskDel">Delete</button>
             </div>
             <p class="hint mts" id="maskInfo"></p>
-            <div class="opt"><div class="tx" data-tip="Move: drag on the preview, wheel or pinch to scale. Reset: back to full size. Invert swaps black and white. Clear empties the mask."><div class="t1">Place</div></div>
+            <div class="opt"><div class="tx" data-tip="Move: drag on the preview, wheel or pinch to scale. Reset: full size. Invert: swaps black and white."><div class="t1">Place</div></div>
               <div class="row"><button class="btn ghost" id="maskMove" onclick="Scr.toggleMove('mask')">Move</button><button class="btn ghost" id="maskCentre" onclick="maskCentre()">Reset</button><button class="btn ghost" id="maskInv" onclick="maskInvert()">Invert</button><button class="btn ghost" onclick="maskOp('clear')">Clear</button></div></div>
-            <div class="opt"><div class="tx" id="maskModeTx"><div class="t1">Grey sets</div></div>
-              <div class="seg" data-key="mask_mode"><button data-v="fade">Opacity</button><button data-v="gate">Pressure</button></div></div>
+            <div class="opt"><div class="tx" id="maskModeTx"><div class="t1">Grey areas</div></div>
+              <div class="seg" data-key="mask_mode"><button data-v="fade">Fade</button><button data-v="gate">Firm press</button></div></div>
             <div class="opt" style="display:block"><div class="range-row"><span data-tip="How strongly grey holds the pen back">Intensity</span><input type="range" min="0" max="2" step="0.05" data-key="mask_strength" data-type="float"><span class="v" id="maskStrV"></span></div></div>
             <div class="opt" style="display:block"><div class="range-row"><span data-tip="Left: softer greys. Right: towards a hard black and white cut-out.">Contrast</span><input type="range" min="0.25" max="6" step="0.25" data-key="mask_contrast" data-type="float"><span class="v" id="maskConV"></span></div></div>
           </div>
           <div class="pane pe-trace" hidden>
-            <div class="opt"><div class="tx" data-tip="Side of the tablet for the tracing image panel and its corner tab. Off removes the tab. Opening it folds the other panels."><div class="t1">Show</div></div>
+            <div class="opt"><div class="tx" data-tip="Side of the tablet for the tracing image panel and its corner tab. Off removes the tab."><div class="t1">Panel</div></div>
               <div class="seg traceSide"><button data-v="left">Left</button><button data-v="right">Right</button><button data-v="off">Off</button></div></div>
-            <div class="opt"><div class="tx" data-tip="Default: tab always shown, pen and fingers use it. Pen hover: with that side's panels folded, the tab shows only while the pen hovers along the edge. Finger only: the pen draws through the tab and panel, only fingers use them."><div class="t1">Button</div></div>
-              <div class="seg" data-key="trace_show"><button data-v="always">Default</button><button data-v="hover">Pen hover</button><button data-v="tap">Finger only</button></div></div>
+            <div class="opt tabRowTrace"><div class="tx" data-tip="When the panel's corner button shows."><div class="t1">Show button</div></div>
+              <div class="seg" data-key="trace_show"><button data-v="always" data-tip="Always there.">Always</button><button data-v="hover" data-tip="Folded, the button shows only while the pen hovers along that edge.">Pen hover</button></div></div>
+            <div class="opt tabRowTrace"><div class="tx" data-tip="Only fingers press the panel and its button. The pen draws through them."><div class="t1">Finger tap only</div></div>
+              <label class="switch"><input type="checkbox" data-key="trace_fingers"><span class="track"></span></label></div>
             <div class="opt"><div class="tx" data-tip="The image under the ink. None hides it."><div class="t1">Image</div></div>
               <div class="row"><select class="input" id="traceSel" style="width:150px"></select><button class="btn" onclick="pickTrace()" data-tip="Add an image from this computer">Add</button><button class="btn ghost" id="traceDel" onclick="delTrace()" data-tip="Takes it off the list. The file stays.">Delete</button></div></div>
             <div class="opt"><div class="tx" data-tip="Shown under its picture on the tablet"><div class="t1">Name</div></div>
@@ -293,22 +303,30 @@
       <div class="home-split">
         <div class="stack home-set">
           <div class="pane">
-            <div class="pane-title">Connection</div>
-            <div class="pair">
-              <div class="field"><span class="lbl">Tablet address</span><input class="input mono" data-key="host"></div>
-              <div class="field"><span class="lbl">User</span><input class="input mono" data-key="user"></div>
-            </div>
-            <div class="field mt"><span class="lbl" data-tip="Optional; the app's own key by default">Key file</span><input class="input mono" data-key="key" placeholder="the app's own key"></div>
-            <div class="opt linux-only mt"><div class="tx" data-tip="Linux: the pen, keys and gestures are virtual input devices (/dev/uinput). Allowing them adds one system rule and asks for your password once."><div class="t1">Pen device</div><div class="t2" id="uinputState"></div></div>
+            <div class="pane-title">Tablet</div>
+            <div class="opt"><div class="tx" id="tabTx" data-tip="The tablet this computer is paired with, by its SSH key. Any other tablet is asked about first."><div class="t1" id="tabName"></div><div class="t2 mono" id="tabKey"></div></div>
+              <button class="btn ghost" id="tabForget" data-tip="Unpair: takes this computer's key off the tablet (when connected) and deletes it here.">Forget</button></div>
+            <div class="opt"><div class="tx" data-tip="Connect over Wi-Fi too. Turn on with the cable in; trusted networks only."><div class="t1">Wi-Fi</div><div class="t2 mono" id="tabWifi"></div></div>
+              <label class="switch"><input type="checkbox" id="setWifi" aria-label="Wi-Fi"><span class="track"></span></label></div>
+            <details class="disclose">
+              <summary><div class="tx" data-tip="Not needed in normal use: the tablet is found on its cable by itself."><div class="t1">Advanced</div><div class="t2">address · user · key file</div></div>
+                <svg class="chev" viewBox="0 0 12 12"><path d="M3 4.5l3 3 3-3"/></svg></summary>
+              <div class="pair">
+                <div class="field"><span class="lbl">Tablet address</span><input class="input mono" data-key="host"></div>
+                <div class="field"><span class="lbl">User</span><input class="input mono" data-key="user"></div>
+              </div>
+              <div class="field mt" style="margin-bottom:12px"><span class="lbl" data-tip="Optional; the app's own key by default">Key file</span><input class="input mono" data-key="key" placeholder="the app's own key"></div>
+            </details>
+            <div class="opt linux-only mt"><div class="tx" data-tip="The pen, keys and gestures need /dev/uinput. Allow adds one system rule and asks for your password once."><div class="t1">Pen device</div><div class="t2" id="uinputState"></div></div>
               <button class="btn" id="uinputBtn" onclick="allowUinput()">Allow</button></div>
           </div>
           <div class="pane">
             <div class="pane-title">App</div>
             <div class="opt"><div class="tx" data-tip="Starts as soon as the cable is in and the tablet answers."><div class="t1">Connect when plugged in</div></div>
               <label class="switch"><input type="checkbox" data-key="auto_connect"><span class="track"></span></label></div>
-            <div class="opt"><div class="tx" data-tip="Connects over Wi-Fi by itself when the tablet answers there, without pressing Connect. Needs Wi-Fi on (bottom bar), set up once with the cable."><div class="t1">Connect over Wi-Fi automatically</div></div>
+            <div class="opt"><div class="tx" data-tip="Connects over Wi-Fi by itself when the tablet answers. Needs Wi-Fi on (bottom bar), set up once with the cable."><div class="t1">Connect over Wi-Fi automatically</div></div>
               <label class="switch"><input type="checkbox" data-key="wifi_auto"><span class="track"></span></label></div>
-            <div class="opt"><div class="tx" data-tip="Plugging the cable in moves a Wi-Fi session to the cable; pulling it out carries on over Wi-Fi. The tablet screen restarts once at each switch."><div class="t1">Switch with the cable</div></div>
+            <div class="opt"><div class="tx" data-tip="Cable in: a Wi-Fi session moves to the cable. Cable out: it carries on over Wi-Fi. The tablet screen restarts once."><div class="t1">Follow the cable</div></div>
               <label class="switch"><input type="checkbox" data-key="cable_switch"><span class="track"></span></label></div>
             <div class="opt"><div class="tx" data-tip="Sends the pen to this computer right after connecting. Unplug to get your notebooks back."><div class="t1">Pen on when connected</div></div>
               <label class="switch"><input type="checkbox" data-key="auto_output"><span class="track"></span></label></div>
@@ -319,7 +337,9 @@
                 <svg class="chev" viewBox="0 0 12 12"><path d="M3 4.5l3 3 3-3"/></svg></summary>
               <div class="themes" id="themes" role="radiogroup" aria-label="Theme"></div>
             </details>
-            <div class="opt"><div class="tx" data-tip="For reMarkable Paper Pro; Paper Pro Move, rM2 and rM1 in beta. Not affiliated with reMarkable AS."><div class="t1">About</div><div class="t2">ReDrawable <span id="appVersion"></span></div></div></div>
+            <div class="opt"><div class="tx" data-tip="For reMarkable Paper Pro; Paper Pro Move, rM2 and rM1 in beta. Not affiliated with reMarkable AS."><div class="t1">About</div><div class="t2">ReDrawable <span id="appVersion"></span> · MIT</div></div>
+              <span class="row"><button class="btn ghost" id="licBtn" data-tip="This app's licence, and what it ships with from others">Licences</button>
+              <button class="btn" id="relBtn" data-tip="Opens the releases page in your browser. The app never checks for versions by itself.">Releases ↗</button></span></div>
           </div>
         </div>
         <div class="pane home-preview log-pane">
@@ -336,8 +356,11 @@
   <b id="sbName">Not connected</b>
   <span id="sbMeta"></span>
   <span class="sb-msg" id="sbMsg"></span>
+  <a class="sb-link" id="sbCal" hidden data-tip="Not calibrated yet: the cursor uses the desk position you picked and the whole tablet.">Calibrate ›</a>
   <span class="grow"></span>
   <span class="sb-acts">
+    <span class="seg sm" data-key="input_mode" role="group" aria-label="Tablet mode" ><button data-v="tablet" data-tip="Pen tablet with shortcut panels. Also the corner tab on the tablet.">Tablet</button><button data-v="hybrid" data-tip="Keyboard and touchpad on the tablet; the pen works all over it.">Hybrid</button></span>
+    <span class="sb-sep"></span>
     <label class="sb-wifi" data-tip="The pen draws in Windows" data-linux-tip="The pen draws on the desktop">Pen
       <span class="switch sm"><input type="checkbox" id="sbPen"><span class="track"></span></span></label>
     <label class="sb-wifi" data-tip="Hold the pen still at the end of a stroke to snap it to a clean shape">Shapes
@@ -360,6 +383,24 @@
         <div class="row"><a id="wzSkip" style="font-size:12px">I'll do this later</a><button class="btn acc" id="wzNext">Continue</button></div>
       </div>
     </section>
+  </div>
+</div>
+
+<!-- A QUESTION the app can't answer itself: a different tablet on the cable, or unreadable settings -->
+<div class="overlay ask" id="ask" role="dialog" aria-modal="true" aria-labelledby="askTitle">
+  <div class="ask-card">
+    <h3 id="askTitle"></h3>
+    <div class="ask-rows" id="askRows"></div>
+    <div class="ask-acts"><button class="btn ghost" id="askNo"></button><button class="btn acc" id="askYes"></button></div>
+  </div>
+</div>
+
+<!-- LICENCES -->
+<div class="overlay ask" id="lic" role="dialog" aria-modal="true" aria-labelledby="licTitle">
+  <div class="ask-card lic-card">
+    <div class="lic-head"><h3 id="licTitle">Licences</h3><button class="btn ghost" id="licClose">Close</button></div>
+    <div class="lic-list" id="licList"></div>
+    <pre class="lic-text" id="licText" tabindex="0"></pre>
   </div>
 </div>
 

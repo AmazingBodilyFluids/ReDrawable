@@ -1,6 +1,11 @@
 # Publishes the draft release for the version in pc/version.py: tags it on the current main commit
 # and marks it as the latest release. Runs only when this file is pushed with PUBLISH set to that
 # version (or by hand), so publishing is always a deliberate commit.
+#
+# Two locks. The job runs in the "release" environment: give that environment a required reviewer
+# (Settings > Environments > release) and nothing is published until that person approves the run.
+# And the draft must have been built from the commit main is on now (release.yml records it as the
+# draft's target): a main that moved since the build is refused.
 name: Publish release
 
 on:
@@ -18,8 +23,9 @@ permissions:
 jobs:
   publish:
     runs-on: ubuntu-24.04
+    environment: release
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           ref: main
       - name: Publish the draft
@@ -30,5 +36,7 @@ jobs:
           [ "$V" = "$PUBLISH" ] || { echo "main is $V, not $PUBLISH"; exit 1; }
           [ "$(gh release view "v$V" --json isDraft -q .isDraft)" = true ] || { echo "v$V is not a draft"; exit 1; }
           SHA=$(git rev-parse HEAD)
+          BUILT=$(gh release view "v$V" --json targetCommitish -q .targetCommitish)
+          [ "$BUILT" = "$SHA" ] || { echo "the draft was built from $BUILT, but main is $SHA: rebuild the draft from main first"; exit 1; }
           gh release edit "v$V" --tag "v$V" --target "$SHA" --draft=false --latest
           gh release view "v$V" --json url,isDraft,tagName,assets -q '{url, isDraft, tagName, assets: [.assets[].name]}'

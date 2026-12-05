@@ -28,7 +28,7 @@ import rmtablet as rt  # noqa: E402
 
 # Per-monitor DPI awareness first (rt.monitors sets it): the Windows pen needs physical pixels,
 # and it must be in place before any window exists.
-MONITORS = rt.monitors()
+rt.monitors()
 
 # AppImage: its WebKitGTK was patched to start its helper processes from "usr//lib/...", a path
 # relative to the working directory. appimage-builder also gives every program in it the relative
@@ -276,11 +276,17 @@ class Api:
     def install_key(self, password):
         return self._engine.install_key(password)
 
+    def pair_answer(self, accept):
+        self._engine.pair_answer(bool(accept))
+
+    def cfg_answer(self, fresh):
+        self._engine.cfg_answer(bool(fresh))
+
+    def forget_tablet(self):
+        return self._engine.forget_tablet()
+
     def finish_onboarding(self):
         self._engine.finish_onboarding()
-
-    def restart_onboarding(self):
-        self._engine.set("onboarded", False)
 
     def setup_uinput(self):
         """Linux: install the uinput rule (password prompt), then try the pen again."""
@@ -349,6 +355,14 @@ class Api:
     def delete_trace(self, tid):
         self._engine.delete_trace(tid)
 
+    def licences(self):
+        """Settings > About > Licences: the app's own licence and the notices for what it ships with."""
+        import notices
+        try:
+            return {"licence": notices.licence_text(), "notices": notices.shipped_notices(), "summary": notices.summary()}
+        except Exception as ex:
+            return {"licence": notices.licence_text(), "notices": f"The notices could not be read: {ex}", "summary": []}
+
     def open_url(self, url):
         if url.startswith("https://"):
             import webbrowser
@@ -388,6 +402,10 @@ class Api:
     def _toggle_pen(self):
         if self._engine:
             self._engine.set_output(not self._engine.output_on)
+
+    def _toggle_mode(self):
+        if self._engine:
+            self._engine.set("input_mode", "tablet" if self._engine.cfg.get("input_mode") == "hybrid" else "hybrid")
 
     def _exit(self):
         self._quitting = True
@@ -508,7 +526,8 @@ def main():
         if api._closing:
             return  # the page is going away; the engine's last "disconnected" has nowhere to go
         if api._tray and api._engine:
-            api._tray.update(api._engine.connected, api._engine.output_on)
+            api._tray.update(api._engine.connected, api._engine.output_on,
+                             api._engine.cfg.get("input_mode") == "hybrid")
         try:
             window.evaluate_js("window.onEngineChange && window.onEngineChange()")
         except Exception:
@@ -517,7 +536,8 @@ def main():
     def start_tray():
         try:
             api._tray = winextras.Tray(window.native, on_open=lambda: api._tray.show_window(),
-                                       on_toggle=api._toggle_pen, on_exit=api._exit)
+                                       on_toggle=api._toggle_pen, on_exit=api._exit,
+                                       on_mode=api._toggle_mode)
             api._resizer.hwnd = api._tray.hwnd
             winextras.listen_for_show(lambda: api._tray.call(api._tray.show_window))
         except Exception as ex:  # the app still works without a tray icon; it just quits on close
@@ -538,7 +558,8 @@ def main():
             return
         try:
             api._tray = linuxtray.Tray(window, on_open=lambda: api._tray.show_window(),
-                                       on_toggle=api._toggle_pen, on_exit=api._exit)
+                                       on_toggle=api._toggle_pen, on_exit=api._exit,
+                                       on_mode=api._toggle_mode)
         except Exception as ex:
             print("tray icon failed:", repr(ex), flush=True)
 

@@ -84,6 +84,9 @@ and runs it with `run.sh`, which:
   tablet power button, or a crash;
 - runs only one session at a time (a second Start is refused instead of fighting over the screen), and
   keeps its last output in `/tmp/rmpp-companion/last.log` on the tablet and the app's log on the PC;
+- over Wi-Fi, where no silence ends a session, hears `alive` from the PC every 20 s. After a minute without it a
+  new Start may take the screen over from the stale session; after ten minutes the tablet rests (front light
+  off, Wi-Fi power saving on, "Waiting for the PC") until the PC is heard again. The power button still ends it;
 - clears xochitl's start-rate counter first, because its unit has `StartLimitBurst=4` per 10 min with
   `OnFailure=emergency.target`, and repeated sessions must never trip that.
 
@@ -137,4 +140,7 @@ With an SSH key on the tablet (`ssh-keygen -t ed25519`, then append the .pub to 
 
 ## Risk notes
 - Read-only on the tablet. The helper lives in `/tmp` (gone on reboot). `--grab` is released when the SSH session ends.
-- `AutoAddPolicy` trusts the tablet's SSH host key on first use; fine over the USB link, not on untrusted Wi-Fi.
+- The app pairs with one tablet by its SSH host key. The key is taken on first use only at 10.11.99.x through a
+  USB network adapter, and checked on every login after that, on the cable and on Wi-Fi. A different key on the
+  cable raises a card ("Pair with this tablet?") instead of connecting. Settings > Tablet > Forget this tablet
+  drops the pairing. The command-line tool (`rmtablet.py`) still accepts whatever answers at the address it is given.

@@ -6,6 +6,8 @@ again and drag within a moment: the left button stays down for the drag (select,
 Gestures (Ted, hybrid): two fingers pinching zoom; three fingers sideways undo / redo one step at
 a time, like Tablet mode's swipe; four fingers swipe once: up Task view, down desktop, sideways
 switch app. They go out through gesture(name), which the app maps to keys.
+Hybrid's pad also has a left and a right button area under it (hold): the button is down for as
+long as a finger rests there, so another finger on the pad drags, like a laptop's buttons.
 
 Contacts come in as screen pixels (the pen's own mapping, so the tablet's rotation is already
 applied); the output is a small pointer object (WinPointer / LinuxPointer below, or a fake in tests).
@@ -27,6 +29,7 @@ class TouchPad:
         self.out = out
         self.clock = clock
         self.speed = 1.0
+        self.held = set()     # buttons kept down by the pad's button areas (hold)
         self.reset()
         self.last_tap = -1.0
         self.flip = False     # True: swipe up scrolls down (Windows' way); False: swipe up scrolls up
@@ -59,7 +62,7 @@ class TouchPad:
         n = len(contacts)
         if self.t0 is None:
             self.t0 = now
-            self.drag_armed = n == 1 and 0 <= now - self.last_tap <= DRAG_GAP_MS / 1000
+            self.drag_armed = n == 1 and not self.held and 0 <= now - self.last_tap <= DRAG_GAP_MS / 1000
         self.max_n = max(self.max_n, n)
         spread = None
         if n == 2:
@@ -115,6 +118,26 @@ class TouchPad:
         """The pen came near or a palm landed: let go of everything, no click."""
         self._lift(self.clock(), muted=True)
 
+    def hold(self, name, down):
+        """A finger went down on (True) or left (False) a button area: that mouse button, held."""
+        if name not in ("left", "right"):
+            return
+        if down and name not in self.held:
+            self.held.add(name)
+            if name == "left" and self.dragging:
+                self.dragging = False   # a tap-drag already has it down: the button area keeps it now
+            else:
+                self.out.button(name, True)
+        elif not down and name in self.held:
+            self.held.discard(name)
+            self.out.button(name, False)
+
+    def release_holds(self):
+        """Every held button up: the keyboard screen went away, turned, or the tablet is gone."""
+        for name in sorted(self.held):
+            self.out.button(name, False)
+        self.held.clear()
+
     def _move(self, dx, dy):
         self.frac[0] += dx * self.speed
         self.frac[1] += dy * self.speed
@@ -129,7 +152,7 @@ class TouchPad:
             quick = (now - self.t0) * 1000 <= TAP_MS and self.travel <= TAP_SLOP
             if self.dragging:
                 self.out.button("left", False)
-            elif not muted and quick and self.max_n in (1, 2):
+            elif not muted and quick and self.max_n in (1, 2) and not self.held:   # held: the areas do the clicking
                 btn = "left" if self.max_n == 1 else "right"
                 self.out.button(btn, True)
                 self.out.button(btn, False)
@@ -138,6 +161,7 @@ class TouchPad:
 
     def close(self):
         self.mute()
+        self.release_holds()
 
 
 class WinPointer:

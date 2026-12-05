@@ -69,16 +69,6 @@ def host(cmd):
     return ["flatpak-spawn", "--host"] + list(cmd) if FLATPAK else list(cmd)
 
 
-def host_has(name):
-    if FLATPAK:
-        try:
-            return subprocess.run(host(["sh", "-c", "command -v " + name]), capture_output=True,
-                                  timeout=3).returncode == 0
-        except (OSError, subprocess.SubprocessError):
-            return False
-    return bool(shutil.which(name))
-
-
 def setup_uinput():
     """Install the uinput rule with the desktop's password prompt (pkexec). Returns (ok, message)."""
     if available():

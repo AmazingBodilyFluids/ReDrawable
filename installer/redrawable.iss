@@ -58,6 +58,9 @@ Source: "build\prereqs\MicrosoftEdgeWebView2Setup.exe"; DestDir: "{tmp}"; Flags:
 ; Only over an earlier install (its marker file is there), never in a folder of someone else's.
 Type: filesandordirs; Name: "{app}\pc"; Check: IsUpgrade
 Type: filesandordirs; Name: "{app}\tablet"; Check: IsUpgrade
+; The bundled Python packages too: versions before 0.15.1 left pip, setuptools and wheel in there.
+Type: filesandordirs; Name: "{app}\runtime\python\Lib\site-packages"; Check: IsUpgrade
+Type: filesandordirs; Name: "{app}\runtime\python\Scripts"; Check: IsUpgrade
 ; The shortcuts of an install from before the rename to ReDrawable (same AppId, so this upgrades it).
 Type: files; Name: "{autoprograms}\Paper Tablet\Paper Tablet.lnk"
 Type: dirifempty; Name: "{autoprograms}\Paper Tablet"

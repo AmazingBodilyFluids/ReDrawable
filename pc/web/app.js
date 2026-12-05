@@ -93,6 +93,7 @@ function status() {
     else bits.push("The tablet screen was closed on the tablet, so your notebooks are showing.");
     return { dot: "ok", lbl: "Connected", title: S.output ? "Ready. Draw away." : "Connected", text: bits.join(" ") };
   }
+  if (st.kind === "ask") return { dot: "warn", lbl: "Not paired", title: st.text, text: "This is not the tablet this app is paired with." };
   if (st.kind === "connecting") return { dot: "busy", lbl: "Connecting", title: "Connecting…", text: st.text };
   if (st.kind === "error") return { dot: "err", lbl: "Problem", title: "Couldn't connect", text: st.text };
   if (!S.cfg.onboarded) return { dot: "warn", lbl: "Setup", title: "Let's set up your tablet", text: "The setup guide walks you through it step by step." };
@@ -105,6 +106,78 @@ function status() {
     text: S.cfg.wifi && S.cfg.wifi_host ? `Plug in the cable, or press Connect to use Wi-Fi (${S.cfg.wifi_host}).` : "Plug in the USB cable and unlock the tablet." };
 }
 
+// ------------------------------------------------------------------ about
+
+const RELEASES_URL = "https://github.com/AmazingBodilyFluids/ReDrawable/releases";
+async function openLicences() {
+  const box = $("#lic");
+  box.classList.add("on");
+  $("#licText").textContent = "Reading…";
+  const r = await api().licences();
+  const list = $("#licList");
+  list.textContent = "";
+  for (const [name, lic] of [["ReDrawable", "MIT"]].concat(r.summary || [])) {
+    const a = document.createElement("div"), b = document.createElement("span");
+    a.textContent = name; b.textContent = lic;
+    list.append(a, b);
+  }
+  $("#licText").textContent = (r.licence || "").trim() + "\n\n" + "=".repeat(72) + "\n\n" + (r.notices || "");
+  $("#licClose").focus();
+}
+window.addEventListener("DOMContentLoaded", () => {
+  $("#licBtn").onclick = openLicences;
+  $("#relBtn").onclick = () => api().open_url(RELEASES_URL);
+  $("#licClose").onclick = () => $("#lic").classList.remove("on");
+  $("#lic").addEventListener("keydown", e => { if (e.key === "Escape") $("#lic").classList.remove("on"); });
+});
+
+// ------------------------------------------------------------------ questions
+
+// One small card for the two things the app must not decide alone: a tablet with an unknown SSH
+// key on the cable (pair it, or leave it), and a settings file that can't be read (start afresh,
+// or leave it untouched). Titles only; the reasons are in the tooltips.
+let askShown = "";
+function renderAsk() {
+  let q = null;
+  if (S.cfg_problem === "unreadable") q = { id: "cfg",
+    title: "Settings file unreadable", tip: "Nothing is saved until you choose. Start afresh keeps the old file beside the new one.",
+    rows: [["file", S.cfg_path]], no: "Leave it", yes: "Start afresh",
+    noTip: "Nothing is written. Changes made now are lost when the app closes.", yesTip: "Default settings. The unreadable file is kept, renamed.",
+    answer: yes => yes ? api().cfg_answer(true) : (askShown = "cfg-left") };
+  else if (S.pair) q = { id: "pair:" + S.pair.fp,
+    title: S.pair.known ? "Different tablet on the cable" : "New tablet",
+    tip: S.pair.known ? "Its key is not the one this app paired with. Pair only if it is yours, for example after a reset."
+                      : "Not on the tablet's usual cable address, so the app asks first.",
+    rows: (S.pair.known ? [["paired", S.paired_fp]] : []).concat([["now", S.pair.fp], ["at", S.pair.host]]),
+    no: "Ignore", yes: "Pair this tablet", noTip: "Nothing changes. The app leaves this tablet alone.",
+    yesTip: "Trust this tablet from now on. Wi-Fi is switched off until you turn it on again.",
+    answer: yes => api().pair_answer(yes) };
+  const box = $("#ask");
+  if (!q || askShown === q.id || (q.id === "cfg" && askShown === "cfg-left")) {
+    if (!q) askShown = "";
+    box.classList.remove("on");
+    return;
+  }
+  if (box.dataset.q === q.id && box.classList.contains("on")) return;
+  box.dataset.q = q.id;
+  $("#askTitle").textContent = q.title;
+  $("#askTitle").dataset.tip = q.tip;
+  const rows = $("#askRows");
+  rows.textContent = "";
+  for (const [k, v] of q.rows) {
+    const a = document.createElement("i"), b = document.createElement("span");
+    a.textContent = k; b.textContent = v || "?";
+    rows.append(a, b);
+  }
+  const no = $("#askNo"), yes = $("#askYes");
+  no.textContent = q.no; yes.textContent = q.yes; no.dataset.tip = q.noTip; yes.dataset.tip = q.yesTip;
+  const done = async v => { askShown = q.id; box.classList.remove("on"); await q.answer(v); refresh(); };
+  no.onclick = () => done(false);
+  yes.onclick = () => done(true);
+  box.classList.add("on");
+  no.focus();
+}
+
 // ------------------------------------------------------------------ render
 
 // The status bar: the tablet, how it is connected, and what needs doing (with the button for it).
@@ -115,17 +188,29 @@ function statusBar(s) {
   $("#sbDot").className = "dot " + (S.connected && (uncal || !S.output) ? "warn" : s.dot);
   $("#sbName").textContent = S.device && S.connected ? S.model.name + (S.model.verified ? "" : " (beta)") : s.lbl;
   const r = S.pen_rate;
-  $("#sbMeta").textContent = S.connected
-    ? [S.via === "wifi" ? "Wi-Fi" : "USB", S.via === "wifi" ? S.cfg.wifi_host : S.cfg.host,
-       S.device && S.device.kernel ? "kernel " + S.device.kernel : "", r && r.tablet ? `pen ${r.tablet} Hz` : ""].filter(Boolean).join(" · ")
+  // how it is connected stays in the bar; the address, kernel and pen rate are a hover away
+  $("#sbMeta").textContent = S.connected ? (S.via === "wifi" ? "Wi-Fi" : "USB") : "";
+  const detail = S.connected
+    ? [S.via === "wifi" ? S.cfg.wifi_host : S.cfg.host, S.device && S.device.kernel ? "kernel " + S.device.kernel : "",
+       r && r.tablet ? `pen ${r.tablet} Hz` : ""].filter(Boolean).join(" · ")
     : S.ssh ? S.cfg.host : "";
-  $("#sbMsg").textContent = uncal ? "Not calibrated yet" : S.connected ? (S.output ? "" : "Pen paused") : s.title;
-  $("#sbMsg").dataset.tip = uncal ? "The cursor uses the desk position you picked and the whole tablet." : S.connected ? "" : s.text || "";
+  $("#sbName").dataset.tip = $("#sbMeta").dataset.tip = detail;
+  $("#sbCal").hidden = !uncal;
+  $("#sbMsg").textContent = S.connected ? (S.output ? "" : "Pen paused") : s.title;
+  $("#sbMsg").dataset.tip = S.connected ? "" : s.text || "";
   // always the same two controls: Connect / Disconnect, and Wi-Fi on or off
   const c = $("#sbConn");
   c.textContent = S.connected ? "Disconnect" : S.status.kind === "connecting" ? "Connecting…" : "Connect";
   c.disabled = !S.connected && S.status.kind === "connecting";
   if (document.activeElement !== $("#sbWifi")) $("#sbWifi").checked = !!S.cfg.wifi;
+  if (document.activeElement !== $("#setWifi")) $("#setWifi").checked = !!S.cfg.wifi;
+  // Settings > Tablet: which tablet this computer is paired with
+  const fp = S.paired_fp || "", short = fp.length > 22 ? fp.slice(7, 13) + "…" + fp.slice(-4) : fp;
+  $("#tabName").textContent = fp ? S.model.name : "No tablet paired";
+  $("#tabKey").textContent = fp ? [S.cfg.paired_at ? "paired " + S.cfg.paired_at : "", "key SHA256 " + short].filter(Boolean).join(" · ") : "The setup guide (?) pairs one";
+  $("#tabKey").dataset.tip = fp;
+  if (!$("#tabForget").classList.contains("rec")) $("#tabForget").hidden = !fp && !S.has_key;
+  $("#tabWifi").textContent = S.cfg.wifi ? (S.cfg.wifi_host || "") : "off";
 }
 
 async function allowUinput() {
@@ -138,6 +223,12 @@ async function allowUinput() {
 
 function render() {
   const s = status();
+  renderAsk();
+  if (S.cfg_problem === "backup" && !render.backupTold) {
+    render.backupTold = true;
+    toast("Settings file was unreadable: the backup is in use");
+    api().cfg_answer(false);
+  }
   if (LINUX()) {
     $("#uinputState").textContent = S.uinput_ok ? "Allowed" : "Not allowed yet: the pen can't reach the desktop";
     $("#uinputBtn").hidden = !!S.uinput_ok;
@@ -162,6 +253,10 @@ function render() {
     $("#lightR").value = lv ?? 0; paintRange($("#lightR"));
     $("#lightV").textContent = lv == null ? "yours" : lv ? lv + "%" : "off";
   }
+
+  for (const r of $$(".tabRowPanel")) r.classList.toggle("is-off", S.cfg.panel === "off");
+  for (const r of $$(".tabRowMask")) r.classList.toggle("is-off", S.cfg.mask_panel === false);
+  for (const r of $$(".tabRowTrace")) r.classList.toggle("is-off", S.cfg.trace_panel === false);
 
   if (Date.now() > themeHold) applyTheme(S.cfg.theme || "intaglio");
 
@@ -199,11 +294,12 @@ for (const b of $$("#viewTogs button")) b.classList.toggle("on", S.cfg[b.dataset
     : "Grey lightens the stroke: mid grey gives half the pressure.";
   if (document.activeElement !== $("#trailR")) { $("#trailR").value = trailToSlider(S.cfg.trail_ms); paintRange($("#trailR")); }
   $("#trailV").textContent = trailText(S.cfg.trail_ms);
-  $("#fitTx").dataset.tip = {
+  $("#fitSeg").hidden = hybridCfg(); $("#fitSegH").hidden = !hybridCfg();
+  $("#fitTx").dataset.tip = ({
     crop: "The whole display; a slice of the tablet goes unused.",
     letterbox: "The whole tablet; part of the display is out of reach.",
-    stretch: "Stretched to fit. Circles may turn oval.",
-  }[S.cfg.fit] || "";
+    stretch: "Stretched to fit. Warning: strokes come out slightly warped.",
+  }[fitNow()] || "") + (hybridCfg() ? " Hybrid's own setting; no Stretch there." : "");
   const a = S.cfg.area;
   $("#areaText").textContent = `left ${pct(a[0])} · top ${pct(a[1])} · right ${pct(a[2])} · bottom ${pct(a[3])}`;
   $("#ratios").innerHTML = ratiosHtml();
@@ -301,7 +397,7 @@ document.addEventListener("focusout", e => { if (e.target === editing) editing =
 for (const seg of $$(".seg[data-key]")) {
   seg.addEventListener("click", e => {
     const b = e.target.closest("button");
-    if (!b) return;
+    if (!b || b.classList.contains("na")) return;   // .na: shown but not a choice here (Stretch in Hybrid)
     for (const x of $$("button", seg)) x.classList.toggle("on", x === b);
     setKey(seg.dataset.key, b.dataset.v).then(refresh);
   });
@@ -318,6 +414,7 @@ function placePreview() {
 }
 function setPeTab(v) {
   peTab = v;
+  if (v !== "panels") Panel.closeCard();
   for (const x of $$("#peTabs button")) x.classList.toggle("on", x.dataset.v === v);
   for (const p of $$(".pe-panels")) p.hidden = v !== "panels";
   for (const p of $$(".pe-gestures")) p.hidden = v !== "gestures";
@@ -354,6 +451,7 @@ function setArea(a) { setKey("area", a.map(v => Math.round(v * 1000) / 1000)).th
 // ------------------------------------------------------------------ navigation
 
 function go(v) {
+  if (v !== view) Panel.closeCard();
   if (v !== view) Duck.seen = -1;  // the duck acts only on gestures made while its page shows
   view = v;
   for (const n of $$(".nav[data-view]")) n.classList.toggle("on", n.dataset.view === v);
@@ -362,6 +460,7 @@ function go(v) {
   requestAnimationFrame(() => { drawStatic(); drawCurve(); Scr.draw(); Panel.sig = ""; if (S) Panel.render(); });
 }
 for (const n of $$(".nav[data-view]")) n.onclick = () => go(n.dataset.view);
+$("#sbCal").onclick = () => go("calibrate");
 
 // ------------------------------------------------------------------ theme (Settings, web/themes.css)
 
@@ -430,16 +529,21 @@ function ratioText(x) {
   return tall ? `1:${r.toFixed(2)}` : `${r.toFixed(2)}:1`;
 }
 const areaAspect = a => S.aspect * (a[2] - a[0]) / (a[3] - a[1]);
+// Hybrid keeps its own Fit (Whole tablet unless Fill is chosen, never Stretch): core.build_mapper
+const hybridCfg = () => S.cfg.input_mode === "hybrid";
+const fitNow = () => hybridCfg() ? (S.cfg.hybrid_fit === "crop" ? "crop" : "letterbox") : S.cfg.fit;
 function monitorNow() {
   return (S.monitors || []).find(m => m.index === S.cfg.monitor) || (S.monitors || [])[0];
 }
 function ratiosHtml() {
-  const m = monitorNow(), A = areaAspect(S.cfg.area), D = m ? m.w / m.h : A;
+  // upright Hybrid: the area's shape as the tablet is held
+  const up = hybridCfg() && !!S.cfg.kb_turn, fit = fitNow();
+  const m = monitorNow(), A = up ? 1 / areaAspect(S.cfg.area) : areaAspect(S.cfg.area), D = m ? m.w / m.h : A;
   let out = `<span><b>active area</b> ${ratioText(A)}</span>` + (m ? `<span><b>display</b> ${ratioText(D)} · ${m.w} × ${m.h}</span>` : "");
   if (Math.abs(A / D - 1) < 0.015) return out + "<span>same shape: nothing cut off or stretched</span>";
-  if (S.cfg.fit === "stretch")
-    return out + `<span><b>stretched</b> ×${(D > A ? D / A : A / D).toFixed(2)} ${D > A ? "wider" : "taller"}</span>`;
-  if (S.cfg.fit === "letterbox") return out + `<span><b>reachable</b> a ${ratioText(A)} part of the display</span>`;
+  if (fit === "stretch")
+    return out + `<span class="warn"><b>stretched</b> ×${(D > A ? D / A : A / D).toFixed(2)} ${D > A ? "wider" : "taller"}: strokes slightly warped</span>`;
+  if (fit === "letterbox") return out + `<span><b>reachable</b> a ${ratioText(A)} part of the display</span>`;
   return out + `<span><b>used</b> a ${ratioText(D)} part of the area</span>`;
 }
 
@@ -474,6 +578,37 @@ function frameRect(w, h) {
   return { x: (w - fw) / 2, y: (h - fh) / 2, w: fw, h: fh };
 }
 
+// The largest size, from base down to min, at which a label fits w x h in up to three lines without
+// breaking a word, and its lines. The tablet does the same with its own font (fitSize in the QML).
+const fitCtx = document.createElement("canvas").getContext("2d");
+function fitLabel(t, w, h, base, min, weight, family) {
+  const words = String(t ?? "").split(/\s+/).filter(Boolean);
+  const wrapAt = (size, hard) => {
+    fitCtx.font = `${weight || ""} ${size}px ${family}`;
+    const sp = fitCtx.measureText(" ").width, lines = [];
+    let cur = "", cw = 0;
+    for (let word of words) {
+      let x = fitCtx.measureText(word).width;
+      if (x > w && !hard) return null;
+      if (cur && cw + sp + x <= w) { cur += " " + word; cw += sp + x; continue; }
+      if (cur) lines.push(cur);
+      while (x > w && word.length > 1) {   // only at the minimum size: a long word breaks
+        let n = word.length - 1;
+        while (n > 1 && fitCtx.measureText(word.slice(0, n)).width > w) n--;
+        lines.push(word.slice(0, n)); word = word.slice(n); x = fitCtx.measureText(word).width;
+      }
+      cur = word; cw = x;
+    }
+    if (cur) lines.push(cur);
+    return lines;
+  };
+  for (let size = base; size > min; size--) {
+    const lines = wrapAt(size, false);
+    if (lines && lines.length <= 3 && lines.length * size * 1.2 <= h) return { size, lines: lines.length ? lines : [""] };
+  }
+  const lines = wrapAt(min, true).slice(0, 3);
+  return { size: min, lines: lines.length ? lines : [""] };
+}
 function roundRect(ctx, x, y, w, h, r) {
   ctx.beginPath();
   ctx.roundRect(x, y, w, h, r);
@@ -490,7 +625,7 @@ function tag(ctx, text, x, y, col, right, bottom) {
 // Hybrid mode: the keyboard and touchpad the tablet shows, drawn from the same numbers as the tablet's
 // kbLayout (tablet/companion/companion_qml.cpp; screen 2160x1620, keep the two in step).
 const Hybrid = {
-  M: 20, ROW_H: 120, TAB: 84,
+  M: 20, ROW_H: 120, TAB: 84, PAD_BTN: 130,
   TOP: ["esc", "f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "f11", "f12", "printscreen", "insert", "delete", "rotate"],
   TOP_LABEL: { esc: "Esc", printscreen: "PrtSc", insert: "Ins", delete: "Del", rotate: "⟳" },
   BAR: ["volumeup", "volumedown", "volumemute", "playpause"],
@@ -508,7 +643,8 @@ const Hybrid = {
      ["Ctrl", "ctrl", 1.25], ["←", "left"], ["↑", "up"], ["→", "right"]],
   ],
   // the picture shows the keyboard in hybrid, except where the drawing area is being set up (Mask, Tracing)
-  on() { return S && S.cfg.input_mode === "hybrid" && !(view === "panel" && peTab !== "hybrid"); },
+  // ...and always on the Hybrid tab, whatever mode the tablet is in: stickers and top-row keys are set there
+  on() { return !!S && (view === "panel" ? peTab === "hybrid" : S.cfg.input_mode === "hybrid"); },
   turned() { return !!S.cfg.kb_turn; },
   // every box in the tablet's own pixels of the (turned) frame: {x, y, w, h, t: label, n: key name, k: kind}
   layout() {
@@ -538,9 +674,12 @@ const Hybrid = {
     let pad;
     if (land) { const py = ky + 5 * rh + M, pw = Math.min(W * 0.5, 1100); pad = { x: (W - pw) / 2, y: py, w: pw, h: H - M - py }; }
     else pad = { x: this.TAB, y: M, w: W - this.TAB - M, h: rowY - 2 * M };
+    pad.h -= this.PAD_BTN;   // the left and right mouse buttons, under the pad (held while a finger rests there)
     out.push(Object.assign(pad, { t: "", n: "pad", k: "pad" }));
+    out.push({ x: pad.x, y: pad.y + pad.h, w: pad.w / 2, h: this.PAD_BTN, t: "", n: "padleft", k: "pbtn" });
+    out.push({ x: pad.x + pad.w / 2, y: pad.y + pad.h, w: pad.w / 2, h: this.PAD_BTN, t: "", n: "padright", k: "pbtn" });
     if (land) {  // stickers: the space either side of the pad (left of it the media column, right the bottom buttons)
-      out.push({ x: this.TAB + M, y: pad.y, w: pad.x - M - (this.TAB + M), h: pad.h, t: "", n: "left", k: "sticker" });
+      out.push({ x: this.TAB + M, y: pad.y, w: pad.x - M - (this.TAB + M), h: pad.h + this.PAD_BTN, t: "", n: "left", k: "sticker" });
       out.push({ x: pad.x + pad.w + M, y: pad.y, w: W - M - (pad.x + pad.w + M), h: H - this.TAB - M - pad.y, t: "", n: "right", k: "sticker" });
     }
     return { W, H, boxes: out };
@@ -617,6 +756,12 @@ const Hybrid = {
       ctx.save(); ctx.translate(x + w / 2, y + h / 2);
       if (this.rot(f)) ctx.rotate(Math.PI / 2);
       ctx.fillStyle = lit ? "#fff" : "#111";
+      if (b.k === "top") {  // titles: up to three lines, smaller the more text there is (as on the tablet)
+        const fl = fitLabel(b.t, b.w - 22, b.h - 18, b.w < 100 ? 25 : b.w < 120 ? 28 : 34, 15, "", C.mono), lh = fl.size * 1.2 * s;
+        ctx.font = `${Math.max(5, fl.size * s)}px ${C.mono}`;
+        fl.lines.forEach((l, i) => ctx.fillText(l, 0, (i - (fl.lines.length - 1) / 2) * lh, (b.w - 14) * s));
+        ctx.restore(); continue;
+      }
       ctx.font = `${Math.max(6, (b.k === "key" && b.t.length < 3 ? 44 : 28) * s)}px ${C.mono}`;
       ctx.fillText(b.t, 0, 0); ctx.restore();
     }
@@ -636,7 +781,16 @@ function drawTablet(cv) {
   ctx.fillStyle = C.screen; ctx.fillRect(f.x, f.y, f.w, f.h);
   if (Hybrid.on()) {  // the pen covers the whole tablet; the keyboard and touchpad are what the tablet shows
     Hybrid.draw(ctx, f);
-    tag(ctx, "HYBRID: KEYBOARD + TOUCHPAD, PEN EVERYWHERE", f.x + 6, f.y + f.h + 8, C.area);
+    // the part of the glass the pen uses to reach the whole display (frame fractions, as it is held)
+    const hu = S.used, band = hu && (hu[2] - hu[0] < 0.999 || hu[3] - hu[1] < 0.999);
+    if (band) {
+      const [bx0, by0] = Hybrid.toView(f, hu[0], hu[1]), [bx1, by1] = Hybrid.toView(f, hu[2], hu[3]);
+      ctx.setLineDash([7, 4]); ctx.strokeStyle = C.area; ctx.lineWidth = 2;
+      ctx.strokeRect(Math.min(bx0, bx1), Math.min(by0, by1), Math.abs(bx1 - bx0), Math.abs(by1 - by0));
+      ctx.setLineDash([]);
+    }
+    tag(ctx, band ? "HYBRID: KEYBOARD + TOUCHPAD, PEN INSIDE THE BOX" : "HYBRID: KEYBOARD + TOUCHPAD, PEN EVERYWHERE",
+        f.x + 6, f.y + f.h + 8, C.area);
     statics[cv.id] = ctx.getImageData(0, 0, cv.width, cv.height);
     return;
   }
@@ -1240,7 +1394,7 @@ const Wizard = {
     const side = $("#wzSide");
     side.innerHTML = `<div class="lbl">Setup guide</div>` + this.steps.map((t, i) => {
       const done = i < this.step || (this.devAlready() && (i === 1 || i === 2));
-      return `<div class="wz-step ${i === this.step ? "on" : done ? "done" : ""}"><span class="n">${done ? "✓" : i + 1}</span>${t}</div>`; }).join("");
+      return `<div class="wz-step ${i === this.step ? "on" : done ? "done" : ""}"><span class="n">${done ? "✓" : i || "·"}</span>${t}</div>`; }).join("");
     const sig = this.sig();
     if (!this._rendered || this._rendered !== sig) {
       const keep = $("#wzPw") && $("#wzPw").value;
@@ -1324,7 +1478,7 @@ const Wizard = {
         <p class="lead">The pen works without it. Calibrate only if the cursor lands off the pen tip.</p>
         ${k ? `<div class="note ok mt"><svg><use href="#i-check"/></svg><div>Calibrated: ${k.points} points, tablet ${k.landscape ? "landscape" : "portrait"}.</div></div>` : ""}
         <div class="row mt2"><button class="btn lg" id="wzCal" ${!S || !S.connected ? "disabled" : ""}>${S && S.connected ? (k ? "Calibrate again" : "Calibrate") : "Connecting…"}</button></div>
-        <p class="hint mt" data-tip="The tablet's own mapping is used until then. Calibrating fixes small offsets at the edges and how the tablet sits on your desk.">You can do this later from Calibrate.</p>`;
+        <p class="hint mt" data-tip="The tablet's own mapping is used until then. Calibrating fixes small edge offsets and how the tablet sits.">You can do this later from Calibrate.</p>`;
       }
       case 6: {
         const on = !!S_.cfg.wifi, m = this.wifiMsg;
@@ -1486,7 +1640,8 @@ const Panel = {
     this.zoomed = true; this.zoomY = 0;
     await this.setSide(side);
     const key = side === "right" ? "panel_open_right" : "panel_open";
-    if (S.cfg[key] === false) { S.cfg[key] = true; setKey(key, true).then(refresh); }
+    const on = S.cfg.panel === side || S.cfg.panel === "both";   // a switched-off panel is only drawn here, nothing changes on the tablet
+    if (on && S.cfg[key] === false) { S.cfg[key] = true; setKey(key, true).then(refresh); }
     this.sig = ""; this.render();
   },
   zoomAt(w, h, L, fitK) {
@@ -1565,6 +1720,7 @@ const Panel = {
     const sig = JSON.stringify([this.btns, this.sel, S.cfg, S.view, this.side, S.output, S.light, S.mask_vers, this.zoomed, this.zoomY]);
     if (sig !== this.sig) { this.sig = sig; this.draw(); }
     if (!this.recording && document.activeElement !== $("#peName") && document.activeElement !== $("#peKeys")) this.fill();
+    this.placeCard();
     this.renderTaps();
     this.renderTop();
     for (const b of $$("[data-sticker]")) b.onclick = () => Hybrid.pickSticker(b.dataset.sticker);
@@ -1585,7 +1741,7 @@ const Panel = {
       const slot = "f" + (i + 1), t = top[slot] || { t: "", keys: "" };
       return `<div class="tap" data-slot="${slot}">
         <div class="tap-name">F${i + 1}</div>
-        <input class="input" data-f="t" maxlength="10" placeholder="title" value="${esc(t.t)}">
+        <input class="input" data-f="t" maxlength="32" placeholder="title" value="${esc(t.t)}">
         <input class="input mono" data-f="keys" placeholder="F${i + 1}" value="${esc(t.keys)}">
         <button class="btn blue" data-rec>Record</button></div>`;
     }).join("");
@@ -1782,7 +1938,7 @@ const Panel = {
     const other = this.side === "left" ? "right" : "left";
     const x0 = other === "right" ? L.VW - L.P : 0, i = btnIndexAt(btnGeo(L, other), x - x0, y, other);
     if ((other === "left" ? L.wL : L.wR) && x >= x0 && x < x0 + L.P && i >= 0 && i < 16) {
-      return () => this.setSide(other).then(() => { this.sel = i; this.sig = ""; this.render(); this.fill(true); });
+      return () => this.setSide(other).then(() => { this.sel = i; this.sig = ""; this.cardOpen = true; this.render(); this.fill(true); this.placeCard(); });
     }
     const keep = Scr.L;
     Scr.L = L;
@@ -1821,6 +1977,8 @@ const Panel = {
     const open = (right ? S.cfg.panel_open_right : S.cfg.panel_open) !== false;
     // like the tablet's Text.HorizontalFit: shrink long text to the button, down to a minimum
     const fit = (t, size, min, em) => Math.max(min, Math.min(size, (cw - 28) / (Math.max(1, String(t).length) * em)));
+    // (0.94: letters come out a little wider at the picture's small size than the measurement says)
+    const title = (t) => fitLabel(t, (cw - 28) * 0.94, ch - 64, 28, 16, "bold", getComputedStyle(wrap).fontFamily);
     let cells = "";
     this.btns.forEach((b, i) => {
       const r = btnRect(geo, i, this.side);
@@ -1830,11 +1988,14 @@ const Panel = {
       cells += `<div class="pm-cell${none ? " none" : ""}${i === this.sel ? " sel" : ""}" draggable="true" data-i="${i}"
         style="left:${px(x)};top:${px(y)};width:${px(cw - 16)};height:${px(ch - 16)};border-radius:${px(14)};border-width:${px(3)}">
         ${none ? `<span class="pm-empty" style="font-size:${px(18)}">${noLight(b) ? "no light" : "empty"}</span>` :
-        `<b style="font-size:${px(fit(b.t, 28, 16, 0.62))}">${esc(b.t)}</b><span style="font-size:${px(fit(this.sub(b), 18, 12, 0.56))}">${esc(this.sub(b))}</span>`}</div>`;
+        `<b style="font-size:${px(title(b.t).size)}">${title(b.t).lines.map(esc).join("<br>")}</b><span style="font-size:${px(fit(this.sub(b), 18, 12, 0.56))}">${esc(this.sub(b))}</span>`}</div>`;
     });
     const chev = `<svg viewBox="0 0 30 36" style="width:${px(30)};height:${px(36)};transform:rotate(${(right === open) ? 180 : 0}deg)">
       <path d="M28 0L2 18L28 36Z" fill="#000"/></svg>`;
-    const panel = `<div class="pm-panel" style="width:${px(W)};height:${px(vh)};${right ? "right:0" : "left:0"}">
+    // Edit on a panel that is switched off: it is drawn anyway (dashed, on its own ground), so its
+    // buttons can be set up before it is switched on
+    const ghost = !here && this.zoomed;
+    const panel = `<div class="pm-panel${ghost ? " pm-off" : ""}" style="width:${px(W)};height:${px(vh)};${right ? "right:0" : "left:0"}">
         <div class="pm-edge" style="${right ? "left:0" : "right:0"};width:${px(3)}"></div>
         ${this.profRow(px, W, T)}
         ${geo.narrow ? `<div class="pm-scroll" style="position:absolute;left:0;top:${px(geo.top)};width:${px(W)};height:${px(geo.area)};overflow:hidden">${cells}</div>
@@ -1845,14 +2006,14 @@ const Panel = {
       </div>`;
     const ov = $(".pm-ov", wrap);
     Object.assign(ov.style, { left: g.ox + "px", top: g.oy + "px", width: vw * k + "px", height: vh * k + "px" });
-    ov.innerHTML = open && here ? panel : "";
+    ov.innerHTML = (here ? open : ghost) ? panel : "";
     Duck.draw();
-    $("#pmNote").textContent = !here ? `${this.side === "right" ? "Right" : "Left"} panel off` :
-      open ? `${vw} × ${vh} px, panel ${W} wide` : "Panel folded";
-    $("#pmNote").dataset.tip = !here ? "Its buttons can still be set. Turn it on under Shortcuts." :
-      open ? "" : "Click the corner tab in the picture (or on the tablet) to unfold it and edit its buttons.";
+    $("#pmNote").textContent = !here ? `${this.side === "right" ? "Right" : "Left"} panel: off on the tablet` :
+      open ? `${this.side === "right" ? "Right" : "Left"} panel` : "Panel folded";
+    $("#pmNote").dataset.tip = !here ? "Edit shows it here so its buttons can be set. Panels switches it on." :
+      open ? `Tablet screen ${vw} × ${vh} px, panel ${W} px wide.` : "Click the corner tab in the picture (or on the tablet) to unfold it and edit its buttons.";
     for (const c of $$(".pm-cell", wrap)) {
-      c.onclick = () => { this.sel = +c.dataset.i; this.render(); this.fill(true); };
+      c.onclick = () => { this.sel = +c.dataset.i; this.cardOpen = true; this.render(); this.fill(true); this.placeCard(); };
       c.ondragstart = e => { e.dataTransfer.setData("text/plain", c.dataset.i); c.classList.add("drag"); };
       c.ondragend = () => c.classList.remove("drag");
       c.ondragover = e => { e.preventDefault(); c.classList.add("over"); };
@@ -1867,6 +2028,24 @@ const Panel = {
       };
     }
   },
+
+  // The editor card sits beside the selected button: to its right for the left panel, to its left
+  // for the right one, kept inside the window. Hidden until a button is clicked, and off this tab.
+  placeCard() {
+    const card = $("#peEditor"), cell = $("#pmWrap .pm-cell.sel");
+    const show = !!(this.cardOpen && cell && view === "panel" && peTab === "panels");
+    card.hidden = !show;
+    if (!show) return;
+    // beside the whole panel, so the card never covers the button's neighbours; level with the button
+    const r = cell.getBoundingClientRect(), pr = (cell.closest(".pm-panel") || cell).getBoundingClientRect();
+    const w = card.offsetWidth, h = card.offsetHeight, m = 12;
+    const right = this.side === "right", roomRight = innerWidth - pr.right - 14 - m >= w, roomLeft = pr.left - 14 - m >= w;
+    const toRight = right ? !roomLeft && roomRight : roomRight || !roomLeft;
+    const x = toRight ? Math.min(pr.right + 14, innerWidth - w - m) : Math.max(m, pr.left - 14 - w);
+    const y = Math.max(52, Math.min(r.top + r.height / 2 - 60, innerHeight - h - 40));
+    card.style.left = x + "px"; card.style.top = y + "px";
+  },
+  closeCard() { this.cardOpen = false; this.placeCard(); },
 
   fill(force) {
     const b = this.btns[this.sel];
@@ -1990,7 +2169,7 @@ const Panel = {
     const b = this.btns[this.sel];
     const patch = { keys: spec };
     if (b.kind !== "shortcut" && b.kind !== "hold") patch.kind = "shortcut";
-    if (!b.t) patch.t = this.label(spec).slice(0, 14);
+    if (!b.t) patch.t = this.label(spec).slice(0, 32);
     this.record(false);
     this.edit(patch);
   },
@@ -2002,7 +2181,7 @@ const Panel = {
       const p = this.PRESETS[+e.target.value];
       if (p) this.edit({ t: p[0], kind: p[1], keys: p[2] });
     };
-    $("#peName").oninput = e => { this.btns[this.sel].t = e.target.value.slice(0, 14); this.save(); };
+    $("#peName").oninput = e => { this.btns[this.sel].t = e.target.value.slice(0, 32); this.save(); };
     $("#peKeys").onchange = e => {
       const v = this.valid(e.target.value);
       if (!v.ok) { this.hint(v.why, true); return; }
@@ -2061,12 +2240,13 @@ const Scr = {
     const maskOn = !cal && c.mask_panel !== false && (c.masks || []).length > 0, maskSide = c.mask_side === "left" ? "left" : "right";
     const traceOn = !cal && c.trace_panel !== false && (c.traces || []).length > 0, traceSide = c.trace_side === "left" ? "left" : "right";
     const show = { keys: c.panel_show || "always", mask: c.mask_show || "always", trace: c.trace_show || "always" };
+    const fingers = { keys: !!c.panel_fingers, mask: !!c.mask_fingers, trace: !!c.trace_fingers };
     const isOpen = (k, s) => k === "keys" ? (s === "left" ? openL : openR) : k === "mask" ? !!c.mask_strip_open : !!c.trace_strip_open;
     const side = s => {
       const kinds = [(s === "left" ? onL : onR) && "keys", maskOn && maskSide === s && "mask", traceOn && traceSide === s && "trace"].filter(Boolean);
       const open = kinds.find(k => isOpen(k, s)) || "";
-      // Button: Finger only: the panel keeps nothing from the pen, it draws through
-      return { kinds, open, res: open && show[open] !== "tap" ? P : 0 };
+      // Finger tap only: the panel keeps nothing from the pen, it draws through
+      return { kinds, open, res: open && !fingers[open] ? P : 0 };
     };
     const sides = { left: side("left"), right: side("right") };
     return { VW, VH, T, P, cal, onL, onR, openL, openR, sides, show, panelOn: onL || onR,
@@ -2744,11 +2924,24 @@ document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("#maskL
 }
 
 $("#sbConn").onclick = () => (S.connected ? api().disconnect() : api().connect()).then(refresh);
-$("#sbWifi").onchange = async e => {
+$("#sbWifi").onchange = $("#setWifi").onchange = async e => {
   const r = await api().set_wifi(e.target.checked);
   if (r) toast(r.text);
   if (r && !r.ok) e.target.checked = !e.target.checked;
   refresh();
+};
+// Settings > Tablet > Forget: the second press within a few seconds does it (no dialog box)
+$("#tabForget").onclick = async e => {
+  const b = e.currentTarget;
+  if (!b.classList.contains("rec")) {
+    b.classList.add("rec"); b.textContent = "Forget this tablet?";
+    clearTimeout(b._t);
+    b._t = setTimeout(() => { b.classList.remove("rec"); b.textContent = "Forget"; }, 4000);
+    return;
+  }
+  clearTimeout(b._t);
+  b.classList.remove("rec"); b.textContent = "Forget"; b.disabled = true;
+  try { const r = await api().forget_tablet(); if (r) toast(r.text); } finally { b.disabled = false; refresh(); }
 };
 async function maskInvert() {
   await setKey("mask_invert", !S.cfg.mask_invert);
@@ -2873,6 +3066,23 @@ document.addEventListener("mousemove", ev => {
   Tip.at = t; Tip.timer = setTimeout(() => Tip.at === t && t.isConnected && Tip.show(t), 450);
 });
 document.addEventListener("mousedown", () => Tip.hide());
+// ...and on keyboard focus (Tab), for the control itself or the row that explains it
+document.addEventListener("focusin", ev => {
+  const el = ev.target;
+  if (!el.matches || !el.matches(":focus-visible")) return;
+  const t = el.closest("[data-tip]") || (el.closest(".opt, .field, .range-row") || document.createElement("i")).querySelector("[data-tip]");
+  Tip.hide();
+  if (!t || !t.dataset.tip) return;
+  Tip.at = t; Tip.timer = setTimeout(() => Tip.at === t && t.isConnected && Tip.show(t), 450);
+});
+document.addEventListener("focusout", () => Tip.hide());
+document.addEventListener("keydown", ev => { if (ev.key === "Escape") Tip.hide(); });
+
+// Segmented controls: the chosen button carries aria-pressed, kept in step with its "on" class wherever that is set.
+function segPressed(b) { b.setAttribute("aria-pressed", b.classList.contains("on") ? "true" : "false"); }
+for (const seg of $$(".seg")) { if (!seg.hasAttribute("role")) seg.setAttribute("role", "group"); $$("button", seg).forEach(segPressed); }
+new MutationObserver(list => { for (const m of list) if (m.target.matches && m.target.matches(".seg button")) segPressed(m.target); })
+  .observe(document.body, { subtree: true, attributes: true, attributeFilter: ["class"] });
 document.addEventListener("scroll", e => { if (Tip.at && e.target.contains && e.target.contains(Tip.at)) Tip.hide(); }, true);  // not the log's own auto-scroll
 
 const PAPERS = ["plain", "lined", "squared", "dots", "cross", "blueprint", "isometric"];  // core.PAPERS, in order
@@ -2920,3 +3130,14 @@ const Ink = {
 
 // the name on the panel pictures is drawn in EB Garamond: draw again once the font is in
 if (document.fonts) document.fonts.load('600 36px "EB Garamond"').then(() => { if (S) { Scr.draw(); if (view === "panel") Panel.draw(); } }).catch(() => {});
+
+// The button editor card closes with its ×, with Esc (unless a key is being recorded), and with a click
+// anywhere that is neither the card nor a button in the picture.
+$("#peClose").onclick = () => Panel.closeCard();
+document.addEventListener("keydown", e => { if (e.key === "Escape" && Panel.cardOpen && !Panel.recording) Panel.closeCard(); });
+document.addEventListener("mousedown", e => {
+  if (!Panel.cardOpen || Panel.recording) return;
+  if (e.target.closest("#peEditor, .pm-cell, .tip")) return;
+  Panel.closeCard();
+});
+window.addEventListener("resize", () => Panel.placeCard());

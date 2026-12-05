@@ -1,5 +1,6 @@
 import collections
 import json
+import math
 """Panel buttons, key combinations and tablet actions (no Windows, no tablet needed)."""
 import threading
 import time
@@ -65,14 +66,15 @@ class CleanButtons(unittest.TestCase):
 
     def test_pads_trims_and_validates(self):
         out = core.clean_buttons([
-            {"t": "A very long title here", "kind": "shortcut", "keys": "Ctrl + S"},
+            {"t": "A very long title here, longer than a button takes", "kind": "shortcut", "keys": "Ctrl + S"},
             {"t": "Bad", "kind": "shortcut", "keys": "ctrl+nope"},
             {"t": "Weird", "kind": "launch-rockets", "keys": "x"},
             {"t": "Pen", "kind": "pen", "keys": "ctrl+z"},
             "not a dict",
         ] + [{}] * 20)
         self.assertEqual(len(out), core.PANEL_SLOTS)
-        self.assertEqual(out[0], {"t": "A very long ti", "kind": "shortcut", "keys": "ctrl+s"})
+        self.assertEqual(out[0], {"t": "A very long title here, longer t", "kind": "shortcut", "keys": "ctrl+s"})
+        self.assertEqual(len(out[0]["t"]), core.TITLE_MAX)
         self.assertEqual(out[1]["kind"], "none")
         self.assertEqual(out[2]["kind"], "none")
         self.assertEqual(out[3], {"t": "Pen", "kind": "pen", "keys": ""})
@@ -95,6 +97,7 @@ def bare_engine(cfg=None):
     e.last_action = None
     e.gestures_seen, e.gestures_n = collections.deque(maxlen=64), 0
     e.kb_seen = {}
+    e.touchpad = None
     e.mapper = None
     e.changed = lambda: None
     e.settings = []
@@ -104,6 +107,7 @@ def bare_engine(cfg=None):
     e.cal = None
     e.light_now, e.light_back = None, 85
     e.companion_rotation = lambda: 3
+    e.pair, e.cfg_problem, e.cfg_kept = None, "", ""
     return e
 
 
@@ -664,10 +668,66 @@ class InputModes(unittest.TestCase):
 
     def test_rotate_button_is_kept_and_releases_keys(self):
         e = self.engine(input_mode="hybrid")
+        e.refresh_mapper = lambda: None
         e.tablet_action("key shift 1")
         e.tablet_action("kbturn 1")
         self.assertTrue(e.cfg["kb_turn"])
         self.assertEqual(e.keys.held, set())
+
+    def test_pen_mapping_follows_the_rotate_button(self):
+        # Ted, 2026-12-05: upright Hybrid still mapped the pen as landscape
+        e = self.engine(input_mode="hybrid", area=[0.1, 0.0, 1.0, 0.8])
+        e.monitors, e.calibration, e.pen, e.worker = [(0, 0, 1920, 1080)], None, None, None
+        e.save = lambda: None
+        e.lock = threading.RLock()
+        e.refresh_mapper()
+        self.assertFalse(e.mapper.turn)
+        self.assertEqual(e.mapper.area, (0.1, 0.0, 1.0, 0.8))
+        e.tablet_action("kbturn 1")                              # the mapper is rebuilt at once
+        self.assertTrue(e.mapper.turn)
+        # the same rectangle of the glass, in the held frame: x = down the screen, y = 1 - across
+        for got, want in zip(e.mapper.area, (0.0, 0.0, 0.8, 0.9)):
+            self.assertAlmostEqual(got, want)
+        e.tablet_action("kbturn 0")
+        self.assertFalse(e.mapper.turn)
+        e.cfg.update(kb_turn=True, input_mode="tablet")          # the turn belongs to Hybrid only
+        e.refresh_mapper()
+        self.assertFalse(e.mapper.turn)
+
+    def test_hybrid_has_its_own_fit_and_never_stretches(self):
+        # Ted, 2026-12-05: Fit = Stretch pulled the upright 3:4 tablet over the 16:9 display.
+        # "make whole area the default and disable stretch in both hybrid modes"
+        self.assertEqual(core.DEFAULTS["hybrid_fit"], "letterbox")
+        e = self.engine(input_mode="hybrid", fit="stretch", area=[0.0, 0.0, 1.0, 1.0], orientation="landscape-cw")
+        e.monitors, e.calibration, e.pen, e.worker = [(0, 0, 1920, 1080)], None, None, None
+        e.save = lambda: None
+        e.lock = threading.RLock()
+        e.refresh_mapper()
+        self.assertEqual(e.mapper.fit, "letterbox")              # landscape Hybrid: whole tablet, not Stretch
+        self.assertEqual(e.mapper.used_region(), (0.0, 0.0, 1.0, 1.0))
+        e.tablet_action("kbturn 1")
+        self.assertEqual(e.mapper.fit, "letterbox")              # upright too
+        self.assertEqual(e.mapper.used_region(), (0.0, 0.0, 1.0, 1.0))
+        e.cfg["hybrid_fit"] = "stretch"                          # not a choice in Hybrid
+        e.refresh_mapper()
+        self.assertEqual(e.mapper.fit, "letterbox")
+        e.cfg["input_mode"] = "tablet"                           # Tablet mode keeps what was chosen there
+        e.refresh_mapper()
+        self.assertEqual(e.mapper.fit, "stretch")
+        e.cfg.update(input_mode="hybrid", hybrid_fit="crop")     # Fill, upright: a band across the width
+        e.refresh_mapper()
+        m = e.mapper
+        self.assertTrue(m.turn)
+        self.assertEqual(m.fit, "crop")
+        # the same distance along either edge of the glass (3 wide, 4 tall) is the same distance on the display
+        x0, y0 = 11180 / 2, 15340 / 2
+        a, b, c = m._pq(x0, y0), m._pq(x0 + 11180 / 30, y0), m._pq(x0, y0 + 15340 / 40)
+        along_x = math.hypot((b[0] - a[0]) * 1920, (b[1] - a[1]) * 1080)
+        along_y = math.hypot((c[0] - a[0]) * 1920, (c[1] - a[1]) * 1080)
+        self.assertAlmostEqual(along_x, along_y, places=3)
+        # the whole display is reached from a band across the upright tablet's width
+        for got, want in zip(m.used_region(), (0.0, 0.2891, 1.0, 0.7109)):
+            self.assertAlmostEqual(got, want, places=3)
 
 
 class PanelGeometry(unittest.TestCase):
@@ -716,17 +776,45 @@ class PanelGeometry(unittest.TestCase):
         self.assertFalse(e.over_panel(self.pen(0.99, 0.02)))   # folded panel's tab hidden: draw there
         e.tablet_action("peek 0 1")
         self.assertTrue(e.over_panel(self.pen(0.99, 0.02)))
-        e.cfg.update(mask_show="tap", mask_strip_open=True)
+        e.cfg.update(mask_show="always", mask_fingers=True, mask_strip_open=True)
         self.assertEqual(e.strip_frac(), 0)
-        self.assertFalse(e.over_panel(self.pen(0.99, 0.5)))    # Finger only: the pen draws through
+        self.assertFalse(e.over_panel(self.pen(0.99, 0.5)))    # Finger tap only: the pen draws through
 
     def test_finger_only_panel_lets_the_pen_draw_through(self):
         f = core.PANEL_PX / 2160
-        e = self.engine(panel="left", panel_open=True, panel_show="tap")
+        e = self.engine(panel="left", panel_open=True, panel_fingers=True)
         self.assertEqual(e.panel_frac(), 0)
         self.assertEqual(e.effective_area(), list(core.DEFAULTS["area"]))
         self.assertFalse(e.over_panel(self.pen(f / 2, 0.5)))
         self.assertFalse(e.over_panel(self.pen(0.02, 0.02)))
+
+    def test_finger_tap_only_goes_with_pen_hover(self):
+        # the two are separate settings: the button shows on pen hover, and still only fingers press it
+        e = self.engine(panel="left", panel_open=False, panel_show="hover", panel_fingers=True)
+        self.assertFalse(e.over_panel(self.pen(0.02, 0.02)))
+        e.tablet_action("peek 1 0")                            # the tablet shows the button under the pen
+        self.assertFalse(e.over_panel(self.pen(0.02, 0.02)))   # the pen still draws through it
+        e.cfg["panel_fingers"] = False
+        self.assertTrue(e.over_panel(self.pen(0.02, 0.02)))    # without the switch the shown button is the pen's
+
+    def test_old_finger_only_value_becomes_the_switch(self):
+        cfg = {"panel_show": "tap", "mask_show": "hover", "trace_show": "nonsense"}
+        core.load_show(cfg)
+        self.assertEqual((cfg["panel_show"], cfg["panel_fingers"]), ("always", True))
+        self.assertEqual((cfg["mask_show"], cfg.get("mask_fingers", False)), ("hover", False))
+        self.assertEqual(cfg["trace_show"], "always")
+
+    def test_tablet_is_told_both_settings(self):
+        e = self.engine(panel="left", panel_show="hover", panel_fingers=True, mask_fingers=False, trace_fingers=True)
+        sent = []
+        e.companion = types.SimpleNamespace(running=True, send=sent.append, chan=None)
+        e.refresh_mapper = e.push_stickers = lambda: None
+        try:
+            e.sync_companion()
+        except Exception:
+            pass  # the bare engine lacks what later lines of the sync need; these two come before them
+        self.assertIn("panelshow hover always always", sent)
+        self.assertIn("fingersonly 1 0 1", sent)
 
     def test_right_panel_tab_is_top_right(self):
         e = self.engine(panel="right", panel_open_right=False)
@@ -973,6 +1061,32 @@ class WiFi(unittest.TestCase):
         self.watch_once(e)
         self.assertNotIn("192.168.0.100", knocked)
 
+    def test_automatic_wifi_never_scans_the_network(self):
+        # S7: with "Connect over Wi-Fi automatically" the app knocks at the known address only. The
+        # search of the whole network for a moved tablet belongs to a Connect press.
+        e = self.engine(via="", connected=False, wifi=True, wifi_host="192.168.0.100", host_key="ssh-ed25519 AAAAkey",
+                        onboarded=True, wifi_auto=True)
+        e.worker = None
+        e.link = e.ssh_port = e.wifi_up = False
+        e.wifi_go = e.wifi_knock = e.wifi_lost = e.wifi_search_at = 0
+        e.wifi_search = None
+        e.manual_off, e.retry_at = False, 0
+        e.set_status = lambda k, t: setattr(e, "status", (k, t))
+        real_link, core.usb_link = core.usb_link, lambda h: False
+        self.addCleanup(setattr, core, "usb_link", real_link)
+        knocked, searched = [], []
+        core.port_open = lambda h, *a, **k: knocked.append(h) and False
+        e.maybe_search_wifi = lambda: searched.append(1)
+        for _ in range(3):
+            e.wifi_knock = 0
+            self.watch_once(e)
+        self.assertIn("192.168.0.100", knocked)
+        self.assertEqual(searched, [])
+        e.connect()                                 # the button: now it may look for it
+        e.wifi_knock = 0
+        self.watch_once(e)
+        self.assertEqual(searched, [1])
+
     def test_wifi_button_gives_up_with_a_message(self):
         e = self.engine(via="", connected=False, wifi=True, wifi_host="192.168.0.100", host_key="", onboarded=True)
         e.worker = None
@@ -1010,7 +1124,7 @@ class WiFi(unittest.TestCase):
         self.assertFalse(e.cfg["wifi"])
 
     def test_switching_off_while_away_waits_for_the_cable(self):
-        e = self.engine(connected=False, wifi=True, wifi_host="192.168.0.100")
+        e = self.engine(connected=False, wifi=True, wifi_host="192.168.0.100", host_key="ssh-ed25519 AAAAkey")
         e.set_wifi(False)
         self.assertEqual((e.cfg["wifi"], e.cfg["wifi_off_pending"]), (False, True))
         tab = self.Tab()
@@ -1019,15 +1133,69 @@ class WiFi(unittest.TestCase):
         self.assertFalse(e.cfg["wifi_off_pending"])
 
     def test_cable_keeps_the_address_current(self):
-        e = self.engine(wifi=True, wifi_host="192.168.0.50")
+        e = self.engine(wifi=True, wifi_host="192.168.0.50", host_key="ssh-ed25519 AAAAkey")
         e.cable_chores(self.Tab("192.168.0.77"))
         self.assertEqual(e.cfg["wifi_host"], "192.168.0.77")
         self.assertEqual(e.cfg["host_key"], "ssh-ed25519 AAAAkey")
+
+    def test_cable_never_replaces_the_pinned_key(self):  # S3: it used to, on every cable connection
+        e = self.engine(wifi=True, wifi_host="192.168.0.50", host_key="ssh-ed25519 AAAAmine")
+        e.cable_chores(self.Tab("192.168.0.77"))               # some other tablet's session
+        self.assertEqual((e.cfg["host_key"], e.cfg["wifi_host"]), ("ssh-ed25519 AAAAmine", "192.168.0.50"))
 
     def test_wifi_login_needs_a_pinned_key(self):
         e = self.engine(via="wifi", connected=False, wifi=True, wifi_host="192.168.0.100")
         with self.assertRaises(PermissionError):
             e.open_tablet()
+
+
+class TrayMenu(unittest.TestCase):
+    """U1: the tray menu has a Hybrid mode entry that follows the setting."""
+
+    def tray(self, **on):
+        import linuxtray
+        t = object.__new__(linuxtray.Tray)
+        t.GLib = types.SimpleNamespace(Variant=lambda kind, value: value, idle_add=lambda fn: fn())
+        t.connected = t.output = t.hybrid = False
+        t.revision, t.emitted = 1, []
+        t._emit = lambda path, iface, signal, args=None: t.emitted.append(signal)
+        t._off_loop = lambda fn: fn()
+        t.on_open = t.on_toggle = t.on_exit = lambda: None
+        t.on_mode = on.get("on_mode")
+        return t
+
+    def props(self, t, kind):
+        return next(t._item_props(i, label, k) for i, label, k in t.ITEMS if k == kind)
+
+    def test_entry_is_ticked_in_hybrid_and_usable_without_a_tablet(self):
+        t = self.tray(on_mode=lambda: None)
+        p = self.props(t, "mode")
+        self.assertEqual((p["label"], p["enabled"], p["visible"], p["toggle-state"]), ("Hybrid mode", True, True, 0))
+        t.update(False, False, True)
+        self.assertEqual(self.props(t, "mode")["toggle-state"], 1)
+        self.assertIn("LayoutUpdated", t.emitted)   # the menu is redrawn when only the mode changed
+
+    def test_click_switches_the_mode(self):
+        clicks = []
+        t = self.tray(on_mode=lambda: clicks.append(1))
+        t._clicked(next(i for i, _l, k in t.ITEMS if k == "mode"))
+        self.assertEqual(clicks, [1])
+
+    def test_hidden_when_the_app_gives_no_handler(self):
+        self.assertFalse(self.props(self.tray(), "mode")["visible"])
+
+    def test_app_toggle_writes_the_setting(self):
+        try:
+            import app
+        except ImportError as ex:   # pywebview is not installed where only the engine is tested
+            self.skipTest(str(ex))
+        e = bare_engine({"input_mode": "tablet"})
+        sets = []
+        e.set = lambda k, v: (sets.append((k, v)), e.cfg.__setitem__(k, v))
+        api = types.SimpleNamespace(_engine=e)
+        app.Api._toggle_mode(api)
+        app.Api._toggle_mode(api)
+        self.assertEqual(sets, [("input_mode", "hybrid"), ("input_mode", "tablet")])
 
 
 class LinuxKeys(unittest.TestCase):
@@ -1105,6 +1273,66 @@ class TouchPadMode(unittest.TestCase):
         self.t = [0.0]
         out = FakePointer()
         return touchpad.TouchPad(out, clock=lambda: self.t[0]), out
+
+    # ---- the left / right button areas under Hybrid's pad (Ted, 2026-12-05: click and hold, click and drag)
+    def test_button_area_holds_while_another_finger_drags(self):
+        p, out = self.pad()
+        p.hold("left", True)                       # a finger rests on the left area
+        p.update({"a": (100, 100)})
+        self.t[0] = 0.05
+        p.update({"a": (140, 120)})                # another moves on the pad: a drag
+        self.t[0] = 0.5
+        p.update({})                               # that finger lifts: the button is still down
+        self.assertEqual(out.ev, [("left", True), ("move", 40, 20)])
+        p.hold("left", False)
+        self.assertEqual(out.ev[-1], ("left", False))
+
+    def test_tap_on_the_pad_does_not_click_while_a_button_is_held(self):
+        # its click would let the held button go
+        p, out = self.pad()
+        p.hold("right", True)
+        p.update({"a": (100, 100)})
+        self.t[0] = 0.05
+        p.update({})
+        self.assertEqual(out.ev, [("right", True)])
+        p.hold("right", False)
+        self.t[0] = 1.0
+        p.update({"a": (100, 100)})
+        self.t[0] = 1.05
+        p.update({})                               # released: taps click again
+        self.assertEqual(out.ev[-2:], [("left", True), ("left", False)])
+
+    def test_button_area_presses_once_and_ignores_other_names(self):
+        p, out = self.pad()
+        p.hold("left", True); p.hold("left", True); p.hold("middle", True); p.hold("right", False)
+        self.assertEqual(out.ev, [("left", True)])
+        p.hold("right", True)
+        p.release_holds()
+        self.assertEqual(out.ev[1:], [("right", True), ("left", False), ("right", False)])
+        self.assertEqual(p.held, set())
+        p.release_holds()                          # nothing held: nothing sent
+        self.assertEqual(len(out.ev), 4)
+
+    def test_pen_or_palm_does_not_drop_a_held_button(self):
+        p, out = self.pad()
+        p.hold("left", True)
+        p.update({"a": (100, 100)})
+        p.mute()
+        self.assertEqual(out.ev, [("left", True)])
+        p.close()                                  # the app closing does
+        self.assertEqual(out.ev[-1], ("left", False))
+
+    def test_button_area_takes_over_a_tap_drag(self):
+        p, out = self.pad()
+        p.update({"a": (100, 100)}); self.t[0] = 0.05; p.update({})          # tap
+        self.t[0] = 0.15
+        p.update({"a": (100, 100)}); self.t[0] = 0.2; p.update({"a": (140, 100)})   # touch again and drag
+        p.hold("left", True)                       # left is already down: no second press
+        self.t[0] = 0.6
+        p.update({})                               # the pad finger lifts: the area still holds it
+        self.assertEqual([e for e in out.ev if e[0] == "left"], [("left", True), ("left", False), ("left", True)])
+        p.hold("left", False)
+        self.assertEqual(out.ev[-1], ("left", False))
 
     def test_one_finger_moves_relative(self):
         p, out = self.pad()

@@ -185,6 +185,9 @@ and the command-line tool.
 ## Licence
 
 MIT, see [LICENSE](LICENSE). The bundled fonts (IBM Plex, EB Garamond, Libre Franklin, Work Sans) are under the SIL Open Font License
-(`pc/web/fonts/`). The gesture duck is the "small duck" icon from SVG Repo. The tablet-screen app links against
-the Qt libraries already on the tablet. "reMarkable" and "Paper Pro" are trademarks of reMarkable AS, used here
+(`pc/web/fonts/`). The swipe-typing word list (`pc/swipe/`) is made from SCOWL by Kevin Atkinson, with word counts from the
+Google Books Ngram data (CC BY 3.0). The gesture duck is the ["Small Duck"](https://www.svgrepo.com/svg/117055/small-duck) icon from
+SVG Repo; the Hybrid keyboard's rotate button follows the ["Rotate"](https://www.svgrepo.com/svg/533709/rotate) icon by Dazzle UI
+(CC Attribution). The tablet-screen app links against the Qt libraries already on the tablet. Every download carries
+`THIRD-PARTY-NOTICES.md` with the full list, also under Settings → About → Licences (`pc/notices.py` makes it). "reMarkable" and "Paper Pro" are trademarks of reMarkable AS, used here
 only to say which device this works with.
