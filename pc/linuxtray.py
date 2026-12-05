@@ -127,13 +127,15 @@ def available():
 class Tray:
     PATH, MENU_PATH = "/StatusNotifierItem", "/MenuBar"
     # menu items: id -> (label, kind)
-    ITEMS = [(1, "Open ReDrawable", "open"), (2, "Pen on", "pen"), (3, "", "sep"), (4, "Exit ReDrawable", "exit")]
+    ITEMS = [(1, "Open ReDrawable", "open"), (2, "Pen on", "pen"), (5, "Hybrid mode", "mode"), (3, "", "sep"),
+             (4, "Exit ReDrawable", "exit")]
 
-    def __init__(self, window, on_open, on_toggle, on_exit):
+    def __init__(self, window, on_open, on_toggle, on_exit, on_mode=None):
         from gi.repository import Gio, GLib
         self.Gio, self.GLib = Gio, GLib
         self.window, self.on_open, self.on_toggle, self.on_exit = window, on_open, on_toggle, on_exit
-        self.connected = self.output = False
+        self.on_mode = on_mode
+        self.connected = self.output = self.hybrid = False
         self.status = "Active"
         self.revision = 1
         self.last_click = 0.0
@@ -178,10 +180,11 @@ class Tray:
         V = self.GLib.Variant
         if kind == "sep":
             return {"type": V("s", "separator")}
-        p = {"label": V("s", label), "enabled": V("b", kind != "pen" or self.connected), "visible": V("b", True)}
-        if kind == "pen":
+        p = {"label": V("s", label), "enabled": V("b", kind != "pen" or self.connected),
+             "visible": V("b", kind != "mode" or self.on_mode is not None)}
+        if kind in ("pen", "mode"):
             p["toggle-type"] = V("s", "checkmark")
-            p["toggle-state"] = V("i", 1 if self.output else 0)
+            p["toggle-state"] = V("i", 1 if (self.output if kind == "pen" else self.hybrid) else 0)
         return p
 
     def _layout(self):
@@ -225,7 +228,7 @@ class Tray:
 
     def _clicked(self, i):
         kind = next((k for j, _l, k in self.ITEMS if j == i), "")
-        fn = {"open": self.on_open, "pen": self.on_toggle, "exit": self.on_exit}.get(kind)
+        fn = {"open": self.on_open, "pen": self.on_toggle, "mode": self.on_mode, "exit": self.on_exit}.get(kind)
         if fn:
             self._off_loop(fn)
 
@@ -252,12 +255,12 @@ class Tray:
         except Exception:
             pass
 
-    def update(self, connected, output):
-        connected, output = bool(connected), bool(output)
-        if (connected, output) == (self.connected, self.output):
+    def update(self, connected, output, hybrid=False):
+        connected, output, hybrid = bool(connected), bool(output), bool(hybrid)
+        if (connected, output, hybrid) == (self.connected, self.output, self.hybrid):
             return
         icon_changed = connected != self.connected
-        self.connected, self.output = connected, output
+        self.connected, self.output, self.hybrid = connected, output, hybrid
         self.revision += 1
 
         def emit():

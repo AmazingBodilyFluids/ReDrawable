@@ -43,7 +43,7 @@ DEFAULTS = {
     # Wi-Fi: SSH over Wi-Fi is switched on over the cable (rm-ssh-over-wlan); the tablet's Wi-Fi
     # address is refreshed on every cable connection, and its SSH host key is pinned then, so a
     # Wi-Fi login only goes to the tablet that was plugged in
-    "wifi": False, "wifi_host": "", "host_key": "", "wifi_off_pending": False, "monitor": 0, "fit": "crop", "edge_lift": True,
+    "wifi": False, "wifi_host": "", "host_key": "", "paired_at": "", "wifi_off_pending": False, "monitor": 0, "fit": "crop", "edge_lift": True,
     "orientation": "as-calibrated", "area": [0.0, 0.0, 1.0, 1.0], "gamma": 1.0, "threshold": 0.0,
     "tilt": True, "feedback": "indirect", "companion_rot": "Match calibration",
     # plug-and-play
@@ -111,7 +111,6 @@ DEFAULTS = {
     "taps": None,           # tap gestures, filled from DEFAULT_TAPS below
 }
 PANEL_PX = 302  # panel width on the tablet, in panel pixels (about 34 mm)
-STRIP_PX = PANEL_PX  # the mask and tracing image panels: as wide as the shortcut panel
 # The Move's panels are half as wide, one button across, and scroll (devices.Model.panel_cols)
 TAB_PX = 84     # one corner tab; a side's panels each have one, in a row from the corner (shortcuts, mask, image)
 # Only one kind of panel is open at a time: opening one folds the others (both shortcut panels count as one kind)
@@ -234,6 +233,7 @@ if sys.platform.startswith("linux"):
     DEFAULTS["rotate_keys"] = "shift+space"
 MASK_KEYS = {"mask_contrast": "contrast", "mask_mode": "mode", "mask_invert": "invert", "mask_strength": "strength"}  # cfg -> the active mask's entry
 BUTTON_KINDS = ("shortcut", "hold", "pen", "snap", "clear", "trace", "light", "mask", "none")
+TITLE_MAX = 32  # a button or key title: the tablet sets it in up to three lines, smaller the longer it is
 MASK_N = penmask.N
 # fingers: "shortcuts" turns gestures into keys (pan = Space+drag ...); "windows" hands every
 # contact to Windows as real touch, so apps do their own scrolling, zooming and inertia; "touchpad"
@@ -298,7 +298,7 @@ def clean_buttons(btns):
                 kind, k = "none", ""
         else:
             k = ""
-        out.append({"t": str(b.get("t") or "")[:14], "kind": kind, "keys": k})
+        out.append({"t": str(b.get("t") or "")[:TITLE_MAX], "kind": kind, "keys": k})
     while len(out) < PANEL_SLOTS:
         out.append({"t": "", "kind": "none", "keys": ""})
     return out
@@ -337,7 +337,7 @@ def clean_taps(taps):
             k = "+".join(keys.parse(k)) if k else ""
         except ValueError:
             k = ""
-        out[slot] = {"t": str(t.get("t") or "")[:20] if k else "", "keys": k}
+        out[slot] = {"t": str(t.get("t") or "")[:TITLE_MAX] if k else "", "keys": k}
     return out
 
 
@@ -358,7 +358,7 @@ def clean_kb_top(top):
         except ValueError:
             k = ""
         if k:
-            out[slot] = {"t": str(t.get("t") or "")[:10], "keys": k}
+            out[slot] = {"t": str(t.get("t") or "")[:20], "keys": k}
     return out
 
 
@@ -750,6 +750,8 @@ class Companion:
         threading.Thread(target=self._read, args=(chan,), daemon=True).start()
         if not tab.patient:
             threading.Thread(target=self._keepalive, args=(chan,), daemon=True).start()
+        else:
+            threading.Thread(target=self._heartbeat, args=(chan,), daemon=True).start()
 
     def _read(self, chan):
         buf = b""
@@ -808,6 +810,19 @@ class Companion:
             except Exception:
                 return
             time.sleep(1)
+
+    HEARTBEAT = 20  # seconds
+
+    def _heartbeat(self, chan, wait=time.sleep):
+        # Wi-Fi: no silence ends the session, but the tablet should know whether this PC is still
+        # there. After a minute without "alive" a new session may replace this one (run.sh);
+        # after ten the tablet rests (light off, Wi-Fi power saving on) until it hears us again.
+        while not chan.closed and not chan.exit_status_ready():
+            try:
+                chan.sendall(b"alive\n")
+            except Exception:
+                return
+            wait(self.HEARTBEAT)
 
     def send(self, line):
         if self.running:
@@ -2259,8 +2274,8 @@ class Engine:
                         link = ssh = True
                         self.via = "wifi"
                         self.wifi_lost = 0
-                    else:
-                        self.maybe_search_wifi()
+                    # no search for a moved tablet here: that scans the whole local network, and this
+                    # branch runs unasked on whatever network the PC is on. Connect starts the search.
                 elif not ssh and self.cfg.get("wifi") and self.cfg.get("wifi_host") and self.wifi_go:
                     if time.time() > self.wifi_go and not self.wifi_up:
                         self.wifi_go = 0
@@ -2339,7 +2354,7 @@ class Engine:
                 info = tab.install_helper()
                 if first:
                     with self.lock:
-                        self.cfg["host_key"] = first
+                        self.cfg.update(host_key=first, paired_at=time.strftime("%Y-%m-%d"))
                         self.save()
                     print("paired with the tablet on the cable:", key_fingerprint(first), flush=True)
                 return tab, info
@@ -2368,7 +2383,8 @@ class Engine:
                 if not (self.via == "usb" and ssh_host_key(p["host"]) == p["key"]):
                     self.set_status("error", "The tablet on the cable changed before pairing. Unplug it and plug it in again.")
                     return
-                self.cfg.update(host_key=p["key"], wifi=False, wifi_host="", wifi_off_pending=False)
+                self.cfg.update(host_key=p["key"], paired_at=time.strftime("%Y-%m-%d"), wifi=False, wifi_host="",
+                                wifi_off_pending=False)
                 self.save()
                 print("paired with a different tablet:", p["fp"], flush=True)
             else:
@@ -2404,7 +2420,7 @@ class Engine:
             except OSError:
                 pass
         with self.lock:
-            self.cfg.update(host_key="", wifi=False, wifi_host="", wifi_off_pending=False, onboarded=False)
+            self.cfg.update(host_key="", paired_at="", wifi=False, wifi_host="", wifi_off_pending=False, onboarded=False)
             self.save()
         self.changed()
         return {"ok": True, "removed": removed,
@@ -2506,7 +2522,8 @@ class Engine:
 
     def maybe_search_wifi(self):
         """The tablet's Wi-Fi address has been silent a while: the router may have given it a new
-        one. Look for it (by its pinned key) at most once a minute, in the background."""
+        one. Look for it (by its pinned key) at most once a minute. Only called while a Connect
+        press is waiting for the tablet (wifi_go), never from the automatic Wi-Fi knocking."""
         now = time.time()
         self.wifi_lost = self.wifi_lost or now
         if (now - self.wifi_lost < 2 or now < self.wifi_search_at or not self.cfg.get("host_key")
@@ -2889,7 +2906,8 @@ class Engine:
             return {"ok": False, "text": f"The key was saved but the test login failed: {ex}"}
         with self.lock:
             if self.cfg.get("host_key") != seen:  # a new or different tablet: Wi-Fi details were the old one's
-                self.cfg.update(host_key=seen, wifi=False, wifi_host="", wifi_off_pending=False)
+                self.cfg.update(host_key=seen, paired_at=time.strftime("%Y-%m-%d"), wifi=False, wifi_host="",
+                                wifi_off_pending=False)
                 self.save()
             self.pair = None
             self.retry_at = 0

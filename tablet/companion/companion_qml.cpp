@@ -369,6 +369,15 @@ Window {
     // To the PC: one line on stderr, picked out by the C++ message handler.
     function act(s) { console.warn("ACT:" + s) }
     function say(s) { toast = s; toastTimer.restart() }
+    // An open shortcut panel shows the message in its profile row; in every other state (panels
+    // folded or off, Hybrid) it is a pill at the bottom edge. `resting` keeps one there while the
+    // PC is silent on Wi-Fi (main.cpp, "asleep").
+    property bool resting: false
+    readonly property bool toastInPanel: mode === "ink" && !imodeOn && ((panelOnL && panelOpen) || (panelOnR && panelOpenR))
+    readonly property string pillText: toast !== "" && !toastInPanel ? toast : resting ? "Waiting for the PC" : ""
+    // Tablet mode: the pen-fast e-paper mode shows a change only where the pen moves, so the pill
+    // needs the short Content pass. Hybrid runs in Mono, which shows it by itself.
+    onPillTextChanged: if (!imodeOn) refreshScreen()
 
     function command(line) {
         if (line.indexOf("kbtop ") === 0) {  // the hybrid top row's F-keys replaced by shortcuts: 12 titles, "" = the F-key
@@ -423,6 +432,7 @@ Window {
             if (a.length > 3) nativeTouch = a[3] === "1"
         }
         else if (c === "toast") say(a.join(" "))
+        else if (c === "asleep") resting = a[0] === "1"
         else if (c === "gesturelist") { try { gestureList = JSON.parse(a.join(" ")) } catch (e) { gestureList = [] } }
         else if (c === "state") {
             for (var i = 0; i + 1 < a.length; i += 2) {
@@ -466,6 +476,7 @@ Window {
         if (!modeTabHit(p)) return false
         imode = imode === "hybrid" ? "tablet" : "hybrid"
         act("imode " + imode)
+        say(imode === "hybrid" ? "Hybrid" : "Tablet")
         return true
     }
 
@@ -508,6 +519,29 @@ Window {
         return kbTopLabel[n] !== undefined ? kbTopLabel[n] : n.toUpperCase()
     }
     function kbRow() { return swipeCands.length ? swipeCands : kbTop }
+    // The largest size, from base down to min, at which a label fits a box of w x h in up to three
+    // lines without breaking a word (measured with the real font). At min a long word may break.
+    TextMetrics { id: fitTm }
+    function fitSize(t, w, h, base, min, bold) {
+        var words = String(t === undefined || t === null ? "" : t).split(/\s+/), ww = [], j
+        fitTm.font.bold = !!bold; fitTm.font.pixelSize = 100
+        for (j = 0; j < words.length; j++) { fitTm.text = words[j]; ww.push(fitTm.advanceWidth / 100) }
+        fitTm.text = "n n"; var sp = fitTm.advanceWidth / 100
+        fitTm.text = "nn"; sp -= fitTm.advanceWidth / 100
+        var lh = fitTm.height / 100
+        w *= 0.97
+        for (var s = base; s > min; s--) {
+            var lines = 1, cur = 0, ok = true
+            for (j = 0; j < ww.length && ok; j++) {
+                var x = ww[j] * s
+                if (x > w) ok = false
+                else if (cur > 0 && cur + sp * s + x <= w) cur += sp * s + x
+                else { if (cur > 0) lines++; cur = x }
+            }
+            if (ok && lines <= 3 && lines * lh * s <= h) return s
+        }
+        return min
+    }
     function swipeDone() { if (swipeCands.length) swipeCands = [] }
     Timer { id: swipeCandTimer; interval: 5000; onTriggered: win.swipeDone() }
     function kbUnits(p) {  // view pixels -> key units: x in key widths from the keys' left edge, y in rows from the top
@@ -674,8 +708,8 @@ Window {
             if (kbRepeatBar === g.bar) { kbRepeatTimer.stop(); kbRepeatBar = "" }
             if (g.bar === "volumeup" || g.bar === "volumedown") return   // already stepped while down
             if (kbBarAt(p) === g.bar) {
-                if (g.bar === "hilite") { kbHi = !kbHi; act("kbhl " + (kbHi ? 1 : 0)) }
-                else if (g.bar === "swipe") { kbSwipe = !kbSwipe; act("kbswipe " + (kbSwipe ? 1 : 0)) }
+                if (g.bar === "hilite") { kbHi = !kbHi; act("kbhl " + (kbHi ? 1 : 0)); say(kbHi ? "Key highlight on" : "Key highlight off") }
+                else if (g.bar === "swipe") { kbSwipe = !kbSwipe; act("kbswipe " + (kbSwipe ? 1 : 0)); say(kbSwipe ? "Swipe typing on" : "Swipe typing off") }
                 else act("keytap " + g.bar)
             }
             return
@@ -1520,7 +1554,13 @@ Window {
                         Column {
                             anchors.centerIn: parent; spacing: 6; width: parent.width - 12
                             Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; text: cell.b.t
-                                   font.pixelSize: 28; font.bold: true; fontSizeMode: Text.HorizontalFit; minimumPixelSize: 16
+                                   // up to three lines, smaller the more text there is
+                                   // (set from handlers, not a binding: fitSize measures with a shared item)
+                                   property real fs: 28
+                                   function refit() { fs = win.fitSize(text, width, win.cellH - 64, 28, 16, true) }
+                                   onTextChanged: refit(); onWidthChanged: refit(); Component.onCompleted: refit()
+                                   font.bold: true; font.pixelSize: fs
+                                   wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight
                                    color: cell.on ? "white" : "black" }
                             Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; font.pixelSize: 18
                                    fontSizeMode: Text.HorizontalFit; minimumPixelSize: 12
@@ -1778,7 +1818,14 @@ Window {
                     x: win.kbM + index * cw + 5; y: win.kb.rowY + 5; width: cw - 10; height: win.kbRowH - 10; radius: 14
                     color: on ? "black" : "white"; border.color: "black"; border.width: 3; antialiasing: false
                     Text { visible: !parent.rot; anchors.centerIn: parent; width: parent.width - 12; horizontalAlignment: Text.AlignHCenter
-                           elide: Text.ElideRight; text: parent.cand ? modelData : win.kbTopText(modelData); font.pixelSize: parent.cand ? 44 : parent.cw < 100 ? 25 : parent.cw < 120 ? 28 : 34; color: parent.on ? "white" : "black" }
+                           elide: Text.ElideRight; text: parent.cand ? modelData : win.kbTopText(modelData); color: parent.on ? "white" : "black"
+                           // a title takes up to three lines, smaller the more text there is
+                           wrapMode: parent.cand ? Text.NoWrap : Text.Wrap; maximumLineCount: parent.cand ? 1 : 3
+                           // (set from handlers, not a binding: fitSize measures with a shared item)
+                           property real fs: 28
+                           function refit() { fs = win.fitSize(text, width, parent.height - 8, parent.cw < 100 ? 25 : parent.cw < 120 ? 28 : 34, 15, false) }
+                           onTextChanged: refit(); onWidthChanged: refit(); Component.onCompleted: refit()
+                           font.pixelSize: parent.cand ? 44 : fs }
                     Canvas {  // rotate
                         visible: parent.rot; anchors.fill: parent
                         onPaint: win.drawRotateIcon(getContext("2d"), width / 2, height / 2, 64)
@@ -1856,6 +1903,17 @@ Window {
                 onMChanged: requestPaint()
                 onPaint: win.drawModeIcon(getContext("2d"), m, width / 2, height / 2, "black")
             }
+        }
+        // ------------------------------------------------ a short message at the bottom edge
+        Rectangle {
+            visible: win.pillText !== "" && win.mode === "ink"
+            z: 900
+            width: Math.min(win.fw - 2 * win.tabS - 40, pillLabel.implicitWidth + 64); height: 68; radius: 34
+            x: (win.fw - width) / 2; y: win.fh - height - 12
+            color: "white"; border.color: "black"; border.width: 3; antialiasing: false
+            Text { id: pillLabel; anchors.centerIn: parent; width: Math.min(implicitWidth, parent.width - 48)
+                   text: win.pillText; font.pixelSize: 26; font.bold: true; color: "black"
+                   horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight }
         }
         }  // imFrame
 

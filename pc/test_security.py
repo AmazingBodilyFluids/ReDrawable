@@ -223,6 +223,9 @@ if paramiko:
 
             def finish():  # after the request is answered, as a real server does
                 time.sleep(0.05)
+                if command == b"noisy":  # more on stderr than one SSH window holds, then stdout
+                    channel.sendall_stderr(b"e" * 3_000_000)
+                    channel.sendall(b"done")
                 channel.send_exit_status(0)
                 channel.close()
             threading.Thread(target=finish, daemon=True).start()
@@ -386,6 +389,48 @@ class Pinning(unittest.TestCase):
         self.assertEqual((e.cfg["host_key"], e.cfg["wifi"], e.cfg["wifi_host"]), (self.mine.line, False, ""))
         self.assertIn(("password", "secret"), self.mine.log)
         self.assertTrue(any(k == "exec" and "authorized_keys" in v for k, v in self.mine.log))
+
+
+@unittest.skipUnless(paramiko, "paramiko not installed")
+class RemoteCommands(unittest.TestCase):
+    """R6: a command's stderr is read alongside its stdout."""
+
+    def test_a_flood_on_stderr_does_not_stall_the_reader(self):
+        srv = FakeTablet()
+        self.addCleanup(srv.close)
+        keyfile = FakeTablet._new_key()
+        self.addCleanup(os.remove, keyfile)
+        tab = rt.Tablet("127.0.0.1", "root", None, port=srv.port, keyfile=keyfile, host_key=srv.line)
+        self.addCleanup(tab.client.close)
+        got = []
+        t = threading.Thread(target=lambda: got.append(tab.run("noisy")), daemon=True)
+        t.start()
+        t.join(20)
+        self.assertFalse(t.is_alive(), "run() is stuck: stdout was waited for while stderr filled up")
+        status, out, err = got[0]
+        self.assertEqual((status, out, len(err)), (0, b"done", 3_000_000))
+
+
+class Heartbeat(unittest.TestCase):
+    """R3: over Wi-Fi the tablet hears "alive" from the PC while the session is open."""
+
+    def test_alive_goes_out_until_the_channel_closes(self):
+        sent = []
+        chan = types.SimpleNamespace(closed=False, exit_status_ready=lambda: False,
+                                     sendall=lambda b: sent.append(b))
+
+        def wait(seconds):
+            self.assertEqual(seconds, core.Companion.HEARTBEAT)
+            if len(sent) == 3:
+                chan.closed = True
+        core.Companion._heartbeat(types.SimpleNamespace(HEARTBEAT=core.Companion.HEARTBEAT), chan, wait=wait)
+        self.assertEqual(sent, [b"alive\n"] * 3)
+
+    def test_a_dead_channel_ends_it_quietly(self):
+        def boom(b):
+            raise OSError("gone")
+        chan = types.SimpleNamespace(closed=False, exit_status_ready=lambda: False, sendall=boom)
+        core.Companion._heartbeat(types.SimpleNamespace(HEARTBEAT=1), chan, wait=lambda s: self.fail("waited"))
 
 
 if __name__ == "__main__":

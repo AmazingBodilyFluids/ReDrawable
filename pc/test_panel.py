@@ -65,14 +65,15 @@ class CleanButtons(unittest.TestCase):
 
     def test_pads_trims_and_validates(self):
         out = core.clean_buttons([
-            {"t": "A very long title here", "kind": "shortcut", "keys": "Ctrl + S"},
+            {"t": "A very long title here, longer than a button takes", "kind": "shortcut", "keys": "Ctrl + S"},
             {"t": "Bad", "kind": "shortcut", "keys": "ctrl+nope"},
             {"t": "Weird", "kind": "launch-rockets", "keys": "x"},
             {"t": "Pen", "kind": "pen", "keys": "ctrl+z"},
             "not a dict",
         ] + [{}] * 20)
         self.assertEqual(len(out), core.PANEL_SLOTS)
-        self.assertEqual(out[0], {"t": "A very long ti", "kind": "shortcut", "keys": "ctrl+s"})
+        self.assertEqual(out[0], {"t": "A very long title here, longer t", "kind": "shortcut", "keys": "ctrl+s"})
+        self.assertEqual(len(out[0]["t"]), core.TITLE_MAX)
         self.assertEqual(out[1]["kind"], "none")
         self.assertEqual(out[2]["kind"], "none")
         self.assertEqual(out[3], {"t": "Pen", "kind": "pen", "keys": ""})
@@ -974,6 +975,32 @@ class WiFi(unittest.TestCase):
         self.watch_once(e)
         self.assertNotIn("192.168.0.100", knocked)
 
+    def test_automatic_wifi_never_scans_the_network(self):
+        # S7: with "Connect over Wi-Fi automatically" the app knocks at the known address only. The
+        # search of the whole network for a moved tablet belongs to a Connect press.
+        e = self.engine(via="", connected=False, wifi=True, wifi_host="192.168.0.100", host_key="ssh-ed25519 AAAAkey",
+                        onboarded=True, wifi_auto=True)
+        e.worker = None
+        e.link = e.ssh_port = e.wifi_up = False
+        e.wifi_go = e.wifi_knock = e.wifi_lost = e.wifi_search_at = 0
+        e.wifi_search = None
+        e.manual_off, e.retry_at = False, 0
+        e.set_status = lambda k, t: setattr(e, "status", (k, t))
+        real_link, core.usb_link = core.usb_link, lambda h: False
+        self.addCleanup(setattr, core, "usb_link", real_link)
+        knocked, searched = [], []
+        core.port_open = lambda h, *a, **k: knocked.append(h) and False
+        e.maybe_search_wifi = lambda: searched.append(1)
+        for _ in range(3):
+            e.wifi_knock = 0
+            self.watch_once(e)
+        self.assertIn("192.168.0.100", knocked)
+        self.assertEqual(searched, [])
+        e.connect()                                 # the button: now it may look for it
+        e.wifi_knock = 0
+        self.watch_once(e)
+        self.assertEqual(searched, [1])
+
     def test_wifi_button_gives_up_with_a_message(self):
         e = self.engine(via="", connected=False, wifi=True, wifi_host="192.168.0.100", host_key="", onboarded=True)
         e.worker = None
@@ -1034,6 +1061,55 @@ class WiFi(unittest.TestCase):
         e = self.engine(via="wifi", connected=False, wifi=True, wifi_host="192.168.0.100")
         with self.assertRaises(PermissionError):
             e.open_tablet()
+
+
+class TrayMenu(unittest.TestCase):
+    """U1: the tray menu has a Hybrid mode entry that follows the setting."""
+
+    def tray(self, **on):
+        import linuxtray
+        t = object.__new__(linuxtray.Tray)
+        t.GLib = types.SimpleNamespace(Variant=lambda kind, value: value, idle_add=lambda fn: fn())
+        t.connected = t.output = t.hybrid = False
+        t.revision, t.emitted = 1, []
+        t._emit = lambda path, iface, signal, args=None: t.emitted.append(signal)
+        t._off_loop = lambda fn: fn()
+        t.on_open = t.on_toggle = t.on_exit = lambda: None
+        t.on_mode = on.get("on_mode")
+        return t
+
+    def props(self, t, kind):
+        return next(t._item_props(i, label, k) for i, label, k in t.ITEMS if k == kind)
+
+    def test_entry_is_ticked_in_hybrid_and_usable_without_a_tablet(self):
+        t = self.tray(on_mode=lambda: None)
+        p = self.props(t, "mode")
+        self.assertEqual((p["label"], p["enabled"], p["visible"], p["toggle-state"]), ("Hybrid mode", True, True, 0))
+        t.update(False, False, True)
+        self.assertEqual(self.props(t, "mode")["toggle-state"], 1)
+        self.assertIn("LayoutUpdated", t.emitted)   # the menu is redrawn when only the mode changed
+
+    def test_click_switches_the_mode(self):
+        clicks = []
+        t = self.tray(on_mode=lambda: clicks.append(1))
+        t._clicked(next(i for i, _l, k in t.ITEMS if k == "mode"))
+        self.assertEqual(clicks, [1])
+
+    def test_hidden_when_the_app_gives_no_handler(self):
+        self.assertFalse(self.props(self.tray(), "mode")["visible"])
+
+    def test_app_toggle_writes_the_setting(self):
+        try:
+            import app
+        except ImportError as ex:   # pywebview is not installed where only the engine is tested
+            self.skipTest(str(ex))
+        e = bare_engine({"input_mode": "tablet"})
+        sets = []
+        e.set = lambda k, v: (sets.append((k, v)), e.cfg.__setitem__(k, v))
+        api = types.SimpleNamespace(_engine=e)
+        app.Api._toggle_mode(api)
+        app.Api._toggle_mode(api)
+        self.assertEqual(sets, [("input_mode", "hybrid"), ("input_mode", "tablet")])
 
 
 class LinuxKeys(unittest.TestCase):

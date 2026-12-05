@@ -26,7 +26,6 @@ VK.update({str(d): 0x30 + d for d in range(10)})
 VK.update({f"f{n}": 0x6F + n for n in range(1, 25)})
 # Keys that need KEYEVENTF_EXTENDEDKEY, or Windows reads them as the numeric keypad.
 EXTENDED = {"volumemute", "volumedown", "volumeup", "playpause", "delete", "insert", "home", "end", "pageup", "pagedown", "left", "up", "right", "down"}
-MODIFIERS = ("ctrl", "shift", "alt", "win")
 KEYUP, EXTKEY = 0x2, 0x1
 LABEL = {"ctrl": "Ctrl", "shift": "Shift", "alt": "Alt", "win": "Win", "space": "Space", "tab": "Tab",
          "enter": "Enter", "esc": "Esc", "backspace": "Bksp", "capslock": "Caps", "printscreen": "PrtSc", "delete": "Del", "insert": "Ins",

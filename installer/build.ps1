@@ -124,7 +124,7 @@ Write-Host "Installing pc\requirements-windows.lock..."
 if ($LASTEXITCODE) { throw "pip install of the build tools failed" }
 & $py $pip install @pipArgs --require-hashes --no-build-isolation -r (Join-Path $Repo "pc\requirements-windows.lock")
 if ($LASTEXITCODE) { throw "pip install failed" }
-& $py $pip uninstall @pipArgs -y setuptools wheel packaging
+& $py $pip uninstall --disable-pip-version-check --no-input -y setuptools wheel packaging
 if ($LASTEXITCODE) { throw "removing the build tools failed" }
 foreach ($left in "pip", "setuptools", "wheel") {
     if (Get-ChildItem (Join-Path $PyDir "Lib\site-packages") -Filter "$left*" -ErrorAction SilentlyContinue) {

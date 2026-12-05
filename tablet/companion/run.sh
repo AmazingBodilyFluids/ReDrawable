@@ -10,10 +10,25 @@ LOG="$DIR/last.log"
 if ! mkdir "$LOCK" 2>/dev/null; then
     OLD=$(cat "$LOCK/pid" 2>/dev/null)
     if [ -n "$OLD" ] && kill -0 "$OLD" 2>/dev/null; then
-        echo "companion: already running (pid $OLD), not starting another"
-        exit 3
+        # "quiet" is set by the app once its PC has been silent for a minute on Wi-Fi (asleep,
+        # crashed, out of range). Such a session is ended here and this one waits for its
+        # restore(), so it starts exactly as it would after an ordinary disconnect.
+        if [ ! -e "$LOCK/quiet" ]; then
+            echo "companion: already running (pid $OLD), not starting another"
+            exit 3
+        fi
+        echo "companion: ending a session whose PC went quiet (pid $OLD)"
+        kill -TERM "$OLD" 2>/dev/null
+        n=0
+        while [ -d "$LOCK" ] && [ "$n" -lt 20 ]; do sleep 1; n=$((n + 1)); done
+        if [ -d "$LOCK" ]; then
+            echo "companion: the old session did not end, not starting another"
+            exit 3
+        fi
+        mkdir "$LOCK" || exit 3
+    else
+        rm -rf "$LOCK"; mkdir "$LOCK" || exit 3
     fi
-    rm -rf "$LOCK"; mkdir "$LOCK" || exit 3
 fi
 echo $$ > "$LOCK/pid"
 # The PC may turn the front light to full (light-pad mode); this is what to put back.
@@ -37,7 +52,7 @@ restore() {
     [ -s "$LOCK/power_save" ] && iw dev wlan0 set power_save "$(cat "$LOCK/power_save")" 2>/dev/null
     [ -s "$LOCK/light" ] && cat "$LOCK/light" > "$FL/brightness" 2>/dev/null
     [ -s "$LOCK/bl_power" ] && cat "$LOCK/bl_power" > "$FL/bl_power" 2>/dev/null
-    rm -f "$DIR"/trace.* "$DIR"/mask*.png "$DIR"/thumb*.png
+    rm -f "$DIR"/trace.* "$DIR"/trace-* "$DIR"/tthumb-* "$DIR"/mask*.png "$DIR"/thumb*.png "$DIR"/sticker-*
     rm -rf "$LOCK"
     echo "companion: screen returned to xochitl"
 }

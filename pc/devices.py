@@ -63,11 +63,6 @@ MODELS = {
 DEFAULT = MODELS["ferrari"]
 
 
-def helper_for_arch(machine):
-    """The pen helper that runs on a CPU (`uname -m`)."""
-    return "rmpp-pen" if machine.startswith("aarch64") else "rmpp-pen-armv7"
-
-
 def detect(info):
     """The model from the pen helper's `info` (its "model" line is /sys/devices/soc0/machine or
     the device-tree model; older helpers didn't report one)."""

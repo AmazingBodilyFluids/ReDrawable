@@ -188,17 +188,29 @@ function statusBar(s) {
   $("#sbDot").className = "dot " + (S.connected && (uncal || !S.output) ? "warn" : s.dot);
   $("#sbName").textContent = S.device && S.connected ? S.model.name + (S.model.verified ? "" : " (beta)") : s.lbl;
   const r = S.pen_rate;
-  $("#sbMeta").textContent = S.connected
-    ? [S.via === "wifi" ? "Wi-Fi" : "USB", S.via === "wifi" ? S.cfg.wifi_host : S.cfg.host,
-       S.device && S.device.kernel ? "kernel " + S.device.kernel : "", r && r.tablet ? `pen ${r.tablet} Hz` : ""].filter(Boolean).join(" · ")
+  // how it is connected stays in the bar; the address, kernel and pen rate are a hover away
+  $("#sbMeta").textContent = S.connected ? (S.via === "wifi" ? "Wi-Fi" : "USB") : "";
+  const detail = S.connected
+    ? [S.via === "wifi" ? S.cfg.wifi_host : S.cfg.host, S.device && S.device.kernel ? "kernel " + S.device.kernel : "",
+       r && r.tablet ? `pen ${r.tablet} Hz` : ""].filter(Boolean).join(" · ")
     : S.ssh ? S.cfg.host : "";
-  $("#sbMsg").textContent = uncal ? "Not calibrated yet" : S.connected ? (S.output ? "" : "Pen paused") : s.title;
-  $("#sbMsg").dataset.tip = uncal ? "The cursor uses the desk position you picked and the whole tablet." : S.connected ? "" : s.text || "";
+  $("#sbName").dataset.tip = $("#sbMeta").dataset.tip = detail;
+  $("#sbCal").hidden = !uncal;
+  $("#sbMsg").textContent = S.connected ? (S.output ? "" : "Pen paused") : s.title;
+  $("#sbMsg").dataset.tip = S.connected ? "" : s.text || "";
   // always the same two controls: Connect / Disconnect, and Wi-Fi on or off
   const c = $("#sbConn");
   c.textContent = S.connected ? "Disconnect" : S.status.kind === "connecting" ? "Connecting…" : "Connect";
   c.disabled = !S.connected && S.status.kind === "connecting";
   if (document.activeElement !== $("#sbWifi")) $("#sbWifi").checked = !!S.cfg.wifi;
+  if (document.activeElement !== $("#setWifi")) $("#setWifi").checked = !!S.cfg.wifi;
+  // Settings > Tablet: which tablet this computer is paired with
+  const fp = S.paired_fp || "", short = fp.length > 22 ? fp.slice(7, 13) + "…" + fp.slice(-4) : fp;
+  $("#tabName").textContent = fp ? S.model.name : "No tablet paired";
+  $("#tabKey").textContent = fp ? [S.cfg.paired_at ? "paired " + S.cfg.paired_at : "", "key SHA256 " + short].filter(Boolean).join(" · ") : "The setup guide (?) pairs one";
+  $("#tabKey").dataset.tip = fp;
+  if (!$("#tabForget").classList.contains("rec")) $("#tabForget").hidden = !fp && !S.has_key;
+  $("#tabWifi").textContent = S.cfg.wifi ? (S.cfg.wifi_host || "") : "off";
 }
 
 async function allowUinput() {
@@ -241,6 +253,10 @@ function render() {
     $("#lightR").value = lv ?? 0; paintRange($("#lightR"));
     $("#lightV").textContent = lv == null ? "yours" : lv ? lv + "%" : "off";
   }
+
+  $("#tabRowPanel").classList.toggle("is-off", S.cfg.panel === "off");
+  $("#tabRowMask").classList.toggle("is-off", S.cfg.mask_panel === false);
+  $("#tabRowTrace").classList.toggle("is-off", S.cfg.trace_panel === false);
 
   if (Date.now() > themeHold) applyTheme(S.cfg.theme || "intaglio");
 
@@ -397,6 +413,7 @@ function placePreview() {
 }
 function setPeTab(v) {
   peTab = v;
+  if (v !== "panels") Panel.closeCard();
   for (const x of $$("#peTabs button")) x.classList.toggle("on", x.dataset.v === v);
   for (const p of $$(".pe-panels")) p.hidden = v !== "panels";
   for (const p of $$(".pe-gestures")) p.hidden = v !== "gestures";
@@ -433,6 +450,7 @@ function setArea(a) { setKey("area", a.map(v => Math.round(v * 1000) / 1000)).th
 // ------------------------------------------------------------------ navigation
 
 function go(v) {
+  if (v !== view) Panel.closeCard();
   if (v !== view) Duck.seen = -1;  // the duck acts only on gestures made while its page shows
   view = v;
   for (const n of $$(".nav[data-view]")) n.classList.toggle("on", n.dataset.view === v);
@@ -441,6 +459,7 @@ function go(v) {
   requestAnimationFrame(() => { drawStatic(); drawCurve(); Scr.draw(); Panel.sig = ""; if (S) Panel.render(); });
 }
 for (const n of $$(".nav[data-view]")) n.onclick = () => go(n.dataset.view);
+$("#sbCal").onclick = () => go("calibrate");
 
 // ------------------------------------------------------------------ theme (Settings, web/themes.css)
 
@@ -553,6 +572,37 @@ function frameRect(w, h) {
   return { x: (w - fw) / 2, y: (h - fh) / 2, w: fw, h: fh };
 }
 
+// The largest size, from base down to min, at which a label fits w x h in up to three lines without
+// breaking a word, and its lines. The tablet does the same with its own font (fitSize in the QML).
+const fitCtx = document.createElement("canvas").getContext("2d");
+function fitLabel(t, w, h, base, min, weight, family) {
+  const words = String(t ?? "").split(/\s+/).filter(Boolean);
+  const wrapAt = (size, hard) => {
+    fitCtx.font = `${weight || ""} ${size}px ${family}`;
+    const sp = fitCtx.measureText(" ").width, lines = [];
+    let cur = "", cw = 0;
+    for (let word of words) {
+      let x = fitCtx.measureText(word).width;
+      if (x > w && !hard) return null;
+      if (cur && cw + sp + x <= w) { cur += " " + word; cw += sp + x; continue; }
+      if (cur) lines.push(cur);
+      while (x > w && word.length > 1) {   // only at the minimum size: a long word breaks
+        let n = word.length - 1;
+        while (n > 1 && fitCtx.measureText(word.slice(0, n)).width > w) n--;
+        lines.push(word.slice(0, n)); word = word.slice(n); x = fitCtx.measureText(word).width;
+      }
+      cur = word; cw = x;
+    }
+    if (cur) lines.push(cur);
+    return lines;
+  };
+  for (let size = base; size > min; size--) {
+    const lines = wrapAt(size, false);
+    if (lines && lines.length <= 3 && lines.length * size * 1.2 <= h) return { size, lines: lines.length ? lines : [""] };
+  }
+  const lines = wrapAt(min, true).slice(0, 3);
+  return { size: min, lines: lines.length ? lines : [""] };
+}
 function roundRect(ctx, x, y, w, h, r) {
   ctx.beginPath();
   ctx.roundRect(x, y, w, h, r);
@@ -587,7 +637,8 @@ const Hybrid = {
      ["Ctrl", "ctrl", 1.25], ["←", "left"], ["↑", "up"], ["→", "right"]],
   ],
   // the picture shows the keyboard in hybrid, except where the drawing area is being set up (Mask, Tracing)
-  on() { return S && S.cfg.input_mode === "hybrid" && !(view === "panel" && peTab !== "hybrid"); },
+  // ...and always on the Hybrid tab, whatever mode the tablet is in: stickers and top-row keys are set there
+  on() { return !!S && (view === "panel" ? peTab === "hybrid" : S.cfg.input_mode === "hybrid"); },
   turned() { return !!S.cfg.kb_turn; },
   // every box in the tablet's own pixels of the (turned) frame: {x, y, w, h, t: label, n: key name, k: kind}
   layout() {
@@ -696,6 +747,12 @@ const Hybrid = {
       ctx.save(); ctx.translate(x + w / 2, y + h / 2);
       if (this.rot(f)) ctx.rotate(Math.PI / 2);
       ctx.fillStyle = lit ? "#fff" : "#111";
+      if (b.k === "top") {  // titles: up to three lines, smaller the more text there is (as on the tablet)
+        const fl = fitLabel(b.t, b.w - 22, b.h - 18, b.w < 100 ? 25 : b.w < 120 ? 28 : 34, 15, "", C.mono), lh = fl.size * 1.2 * s;
+        ctx.font = `${Math.max(5, fl.size * s)}px ${C.mono}`;
+        fl.lines.forEach((l, i) => ctx.fillText(l, 0, (i - (fl.lines.length - 1) / 2) * lh, (b.w - 14) * s));
+        ctx.restore(); continue;
+      }
       ctx.font = `${Math.max(6, (b.k === "key" && b.t.length < 3 ? 44 : 28) * s)}px ${C.mono}`;
       ctx.fillText(b.t, 0, 0); ctx.restore();
     }
@@ -1319,7 +1376,7 @@ const Wizard = {
     const side = $("#wzSide");
     side.innerHTML = `<div class="lbl">Setup guide</div>` + this.steps.map((t, i) => {
       const done = i < this.step || (this.devAlready() && (i === 1 || i === 2));
-      return `<div class="wz-step ${i === this.step ? "on" : done ? "done" : ""}"><span class="n">${done ? "✓" : i + 1}</span>${t}</div>`; }).join("");
+      return `<div class="wz-step ${i === this.step ? "on" : done ? "done" : ""}"><span class="n">${done ? "✓" : i || "·"}</span>${t}</div>`; }).join("");
     const sig = this.sig();
     if (!this._rendered || this._rendered !== sig) {
       const keep = $("#wzPw") && $("#wzPw").value;
@@ -1403,7 +1460,7 @@ const Wizard = {
         <p class="lead">The pen works without it. Calibrate only if the cursor lands off the pen tip.</p>
         ${k ? `<div class="note ok mt"><svg><use href="#i-check"/></svg><div>Calibrated: ${k.points} points, tablet ${k.landscape ? "landscape" : "portrait"}.</div></div>` : ""}
         <div class="row mt2"><button class="btn lg" id="wzCal" ${!S || !S.connected ? "disabled" : ""}>${S && S.connected ? (k ? "Calibrate again" : "Calibrate") : "Connecting…"}</button></div>
-        <p class="hint mt" data-tip="The tablet's own mapping is used until then. Calibrating fixes small offsets at the edges and how the tablet sits on your desk.">You can do this later from Calibrate.</p>`;
+        <p class="hint mt" data-tip="The tablet's own mapping is used until then. Calibrating fixes small edge offsets and how the tablet sits.">You can do this later from Calibrate.</p>`;
       }
       case 6: {
         const on = !!S_.cfg.wifi, m = this.wifiMsg;
@@ -1644,6 +1701,7 @@ const Panel = {
     const sig = JSON.stringify([this.btns, this.sel, S.cfg, S.view, this.side, S.output, S.light, S.mask_vers, this.zoomed, this.zoomY]);
     if (sig !== this.sig) { this.sig = sig; this.draw(); }
     if (!this.recording && document.activeElement !== $("#peName") && document.activeElement !== $("#peKeys")) this.fill();
+    this.placeCard();
     this.renderTaps();
     this.renderTop();
     for (const b of $$("[data-sticker]")) b.onclick = () => Hybrid.pickSticker(b.dataset.sticker);
@@ -1664,7 +1722,7 @@ const Panel = {
       const slot = "f" + (i + 1), t = top[slot] || { t: "", keys: "" };
       return `<div class="tap" data-slot="${slot}">
         <div class="tap-name">F${i + 1}</div>
-        <input class="input" data-f="t" maxlength="10" placeholder="title" value="${esc(t.t)}">
+        <input class="input" data-f="t" maxlength="32" placeholder="title" value="${esc(t.t)}">
         <input class="input mono" data-f="keys" placeholder="F${i + 1}" value="${esc(t.keys)}">
         <button class="btn blue" data-rec>Record</button></div>`;
     }).join("");
@@ -1861,7 +1919,7 @@ const Panel = {
     const other = this.side === "left" ? "right" : "left";
     const x0 = other === "right" ? L.VW - L.P : 0, i = btnIndexAt(btnGeo(L, other), x - x0, y, other);
     if ((other === "left" ? L.wL : L.wR) && x >= x0 && x < x0 + L.P && i >= 0 && i < 16) {
-      return () => this.setSide(other).then(() => { this.sel = i; this.sig = ""; this.render(); this.fill(true); });
+      return () => this.setSide(other).then(() => { this.sel = i; this.sig = ""; this.cardOpen = true; this.render(); this.fill(true); this.placeCard(); });
     }
     const keep = Scr.L;
     Scr.L = L;
@@ -1900,6 +1958,8 @@ const Panel = {
     const open = (right ? S.cfg.panel_open_right : S.cfg.panel_open) !== false;
     // like the tablet's Text.HorizontalFit: shrink long text to the button, down to a minimum
     const fit = (t, size, min, em) => Math.max(min, Math.min(size, (cw - 28) / (Math.max(1, String(t).length) * em)));
+    // (0.94: letters come out a little wider at the picture's small size than the measurement says)
+    const title = (t) => fitLabel(t, (cw - 28) * 0.94, ch - 64, 28, 16, "bold", getComputedStyle(wrap).fontFamily);
     let cells = "";
     this.btns.forEach((b, i) => {
       const r = btnRect(geo, i, this.side);
@@ -1909,7 +1969,7 @@ const Panel = {
       cells += `<div class="pm-cell${none ? " none" : ""}${i === this.sel ? " sel" : ""}" draggable="true" data-i="${i}"
         style="left:${px(x)};top:${px(y)};width:${px(cw - 16)};height:${px(ch - 16)};border-radius:${px(14)};border-width:${px(3)}">
         ${none ? `<span class="pm-empty" style="font-size:${px(18)}">${noLight(b) ? "no light" : "empty"}</span>` :
-        `<b style="font-size:${px(fit(b.t, 28, 16, 0.62))}">${esc(b.t)}</b><span style="font-size:${px(fit(this.sub(b), 18, 12, 0.56))}">${esc(this.sub(b))}</span>`}</div>`;
+        `<b style="font-size:${px(title(b.t).size)}">${title(b.t).lines.map(esc).join("<br>")}</b><span style="font-size:${px(fit(this.sub(b), 18, 12, 0.56))}">${esc(this.sub(b))}</span>`}</div>`;
     });
     const chev = `<svg viewBox="0 0 30 36" style="width:${px(30)};height:${px(36)};transform:rotate(${(right === open) ? 180 : 0}deg)">
       <path d="M28 0L2 18L28 36Z" fill="#000"/></svg>`;
@@ -1927,11 +1987,11 @@ const Panel = {
     ov.innerHTML = open && here ? panel : "";
     Duck.draw();
     $("#pmNote").textContent = !here ? `${this.side === "right" ? "Right" : "Left"} panel off` :
-      open ? `${vw} × ${vh} px, panel ${W} wide` : "Panel folded";
+      open ? `${this.side === "right" ? "Right" : "Left"} panel` : "Panel folded";
     $("#pmNote").dataset.tip = !here ? "Its buttons can still be set. Turn it on under Shortcuts." :
-      open ? "" : "Click the corner tab in the picture (or on the tablet) to unfold it and edit its buttons.";
+      open ? `Tablet screen ${vw} × ${vh} px, panel ${W} px wide.` : "Click the corner tab in the picture (or on the tablet) to unfold it and edit its buttons.";
     for (const c of $$(".pm-cell", wrap)) {
-      c.onclick = () => { this.sel = +c.dataset.i; this.render(); this.fill(true); };
+      c.onclick = () => { this.sel = +c.dataset.i; this.cardOpen = true; this.render(); this.fill(true); this.placeCard(); };
       c.ondragstart = e => { e.dataTransfer.setData("text/plain", c.dataset.i); c.classList.add("drag"); };
       c.ondragend = () => c.classList.remove("drag");
       c.ondragover = e => { e.preventDefault(); c.classList.add("over"); };
@@ -1946,6 +2006,24 @@ const Panel = {
       };
     }
   },
+
+  // The editor card sits beside the selected button: to its right for the left panel, to its left
+  // for the right one, kept inside the window. Hidden until a button is clicked, and off this tab.
+  placeCard() {
+    const card = $("#peEditor"), cell = $("#pmWrap .pm-cell.sel");
+    const show = !!(this.cardOpen && cell && view === "panel" && peTab === "panels");
+    card.hidden = !show;
+    if (!show) return;
+    // beside the whole panel, so the card never covers the button's neighbours; level with the button
+    const r = cell.getBoundingClientRect(), pr = (cell.closest(".pm-panel") || cell).getBoundingClientRect();
+    const w = card.offsetWidth, h = card.offsetHeight, m = 12;
+    const right = this.side === "right", roomRight = innerWidth - pr.right - 14 - m >= w, roomLeft = pr.left - 14 - m >= w;
+    const toRight = right ? !roomLeft && roomRight : roomRight || !roomLeft;
+    const x = toRight ? Math.min(pr.right + 14, innerWidth - w - m) : Math.max(m, pr.left - 14 - w);
+    const y = Math.max(52, Math.min(r.top + r.height / 2 - 60, innerHeight - h - 40));
+    card.style.left = x + "px"; card.style.top = y + "px";
+  },
+  closeCard() { this.cardOpen = false; this.placeCard(); },
 
   fill(force) {
     const b = this.btns[this.sel];
@@ -2069,7 +2147,7 @@ const Panel = {
     const b = this.btns[this.sel];
     const patch = { keys: spec };
     if (b.kind !== "shortcut" && b.kind !== "hold") patch.kind = "shortcut";
-    if (!b.t) patch.t = this.label(spec).slice(0, 14);
+    if (!b.t) patch.t = this.label(spec).slice(0, 32);
     this.record(false);
     this.edit(patch);
   },
@@ -2081,7 +2159,7 @@ const Panel = {
       const p = this.PRESETS[+e.target.value];
       if (p) this.edit({ t: p[0], kind: p[1], keys: p[2] });
     };
-    $("#peName").oninput = e => { this.btns[this.sel].t = e.target.value.slice(0, 14); this.save(); };
+    $("#peName").oninput = e => { this.btns[this.sel].t = e.target.value.slice(0, 32); this.save(); };
     $("#peKeys").onchange = e => {
       const v = this.valid(e.target.value);
       if (!v.ok) { this.hint(v.why, true); return; }
@@ -2823,11 +2901,24 @@ document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("#maskL
 }
 
 $("#sbConn").onclick = () => (S.connected ? api().disconnect() : api().connect()).then(refresh);
-$("#sbWifi").onchange = async e => {
+$("#sbWifi").onchange = $("#setWifi").onchange = async e => {
   const r = await api().set_wifi(e.target.checked);
   if (r) toast(r.text);
   if (r && !r.ok) e.target.checked = !e.target.checked;
   refresh();
+};
+// Settings > Tablet > Forget: the second press within a few seconds does it (no dialog box)
+$("#tabForget").onclick = async e => {
+  const b = e.currentTarget;
+  if (!b.classList.contains("rec")) {
+    b.classList.add("rec"); b.textContent = "Forget this tablet?";
+    clearTimeout(b._t);
+    b._t = setTimeout(() => { b.classList.remove("rec"); b.textContent = "Forget"; }, 4000);
+    return;
+  }
+  clearTimeout(b._t);
+  b.classList.remove("rec"); b.textContent = "Forget"; b.disabled = true;
+  try { const r = await api().forget_tablet(); if (r) toast(r.text); } finally { b.disabled = false; refresh(); }
 };
 async function maskInvert() {
   await setKey("mask_invert", !S.cfg.mask_invert);
@@ -2952,6 +3043,23 @@ document.addEventListener("mousemove", ev => {
   Tip.at = t; Tip.timer = setTimeout(() => Tip.at === t && t.isConnected && Tip.show(t), 450);
 });
 document.addEventListener("mousedown", () => Tip.hide());
+// ...and on keyboard focus (Tab), for the control itself or the row that explains it
+document.addEventListener("focusin", ev => {
+  const el = ev.target;
+  if (!el.matches || !el.matches(":focus-visible")) return;
+  const t = el.closest("[data-tip]") || (el.closest(".opt, .field, .range-row") || document.createElement("i")).querySelector("[data-tip]");
+  Tip.hide();
+  if (!t || !t.dataset.tip) return;
+  Tip.at = t; Tip.timer = setTimeout(() => Tip.at === t && t.isConnected && Tip.show(t), 450);
+});
+document.addEventListener("focusout", () => Tip.hide());
+document.addEventListener("keydown", ev => { if (ev.key === "Escape") Tip.hide(); });
+
+// Segmented controls: the chosen button carries aria-pressed, kept in step with its "on" class wherever that is set.
+function segPressed(b) { b.setAttribute("aria-pressed", b.classList.contains("on") ? "true" : "false"); }
+for (const seg of $$(".seg")) { if (!seg.hasAttribute("role")) seg.setAttribute("role", "group"); $$("button", seg).forEach(segPressed); }
+new MutationObserver(list => { for (const m of list) if (m.target.matches && m.target.matches(".seg button")) segPressed(m.target); })
+  .observe(document.body, { subtree: true, attributes: true, attributeFilter: ["class"] });
 document.addEventListener("scroll", e => { if (Tip.at && e.target.contains && e.target.contains(Tip.at)) Tip.hide(); }, true);  // not the log's own auto-scroll
 
 const PAPERS = ["plain", "lined", "squared", "dots", "cross", "blueprint", "isometric"];  // core.PAPERS, in order
@@ -2999,3 +3107,14 @@ const Ink = {
 
 // the name on the panel pictures is drawn in EB Garamond: draw again once the font is in
 if (document.fonts) document.fonts.load('600 36px "EB Garamond"').then(() => { if (S) { Scr.draw(); if (view === "panel") Panel.draw(); } }).catch(() => {});
+
+// The button editor card closes with its ×, with Esc (unless a key is being recorded), and with a click
+// anywhere that is neither the card nor a button in the picture.
+$("#peClose").onclick = () => Panel.closeCard();
+document.addEventListener("keydown", e => { if (e.key === "Escape" && Panel.cardOpen && !Panel.recording) Panel.closeCard(); });
+document.addEventListener("mousedown", e => {
+  if (!Panel.cardOpen || Panel.recording) return;
+  if (e.target.closest("#peEditor, .pm-cell, .tip")) return;
+  Panel.closeCard();
+});
+window.addEventListener("resize", () => Panel.placeCard());

@@ -104,14 +104,15 @@ class Resizer:
 # ------------------------------------------------------------------ tray icon
 
 class Tray:
-    """Tray icon with Open, Enable/Disable pen input and Exit. The icon shows whether the pen is on.
-    on_open runs on the UI thread; on_toggle and on_exit run on their own threads."""
+    """Tray icon with Open, Enable/Disable pen input, Hybrid mode and Exit. The icon shows whether the
+    pen is on. on_open runs on the UI thread; on_toggle, on_mode and on_exit run on their own threads."""
 
-    def __init__(self, form, on_open, on_toggle, on_exit):
+    def __init__(self, form, on_open, on_toggle, on_exit, on_mode=None):
         from System import Action
         self.Action = Action
         self.form = form
         self.on_open, self.on_toggle, self.on_exit = on_open, on_toggle, on_exit
+        self.on_mode = on_mode
         self.state = None
         self.hwnd = None
         self.closed = False
@@ -156,17 +157,20 @@ class Tray:
         self.open_item = item("Open ReDrawable", self.on_open)
         self.open_item.Font = D.Font(self.open_item.Font, D.FontStyle.Bold)
         self.pen_item = item("Disable pen input", later(self.on_toggle))
+        self.mode_item = item("Hybrid mode", later(self.on_mode)) if self.on_mode else None
         menu = WF.ContextMenuStrip()
-        for it in (self.open_item, self.pen_item, WF.ToolStripSeparator(), item("Exit", later(self.on_exit))):
-            menu.Items.Add(it)
+        for it in (self.open_item, self.pen_item, self.mode_item, WF.ToolStripSeparator(),
+                   item("Exit", later(self.on_exit))):
+            if it is not None:
+                menu.Items.Add(it)
         self.icon = WF.NotifyIcon()
         self.icon.ContextMenuStrip = menu
         self.icon.MouseClick += lambda s, e: self._guard(self.on_open)() if e.Button == WF.MouseButtons.Left else None
-        self._apply((False, False))
+        self._apply((False, False, False))
         self.icon.Visible = True
 
     def _apply(self, state):
-        connected, output = state
+        connected, output, hybrid = state
         self.state = state
         on = connected and output
         self.icon.Icon = self.icons[on]
@@ -174,9 +178,11 @@ class Tray:
                           else "ReDrawable: tablet not connected")
         self.pen_item.Text = "Disable pen input" if on else "Enable pen input"
         self.pen_item.Enabled = connected
+        if self.mode_item:
+            self.mode_item.Checked = hybrid
 
-    def update(self, connected, output):
-        state = (bool(connected), bool(output))
+    def update(self, connected, output, hybrid=False):
+        state = (bool(connected), bool(output), bool(hybrid))
         if state != self.state:
             self._later(lambda: self._apply(state))
 

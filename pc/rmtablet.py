@@ -25,11 +25,10 @@ import struct
 import sys
 import threading
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TABLET_DIR = os.path.join(HERE, "..", "tablet")
-HELPER_LOCAL = os.path.join(TABLET_DIR, "rmpp-pen")  # 64-bit (Paper Pro); rmpp-pen-armv7 for rM1 / rM2
 CONFIG_PATH = os.path.join(HERE, "rmtablet.json")
 REMOTE_DIRS = ["/tmp", "/home/root"]
 
@@ -77,9 +76,14 @@ class Tablet:
         if stdin_bytes is not None:
             chan.sendall(stdin_bytes)
             chan.shutdown_write()
+        # stderr is drained alongside stdout: read one after the other, a command that fills the
+        # stderr window while stdout is still open would wait for us, and we for it.
+        errs = []
+        drain = threading.Thread(target=lambda: errs.extend(iter(lambda: chan.recv_stderr(65536), b"")), daemon=True)
+        drain.start()
         out = b"".join(iter(lambda: chan.recv(65536), b""))
-        err = b"".join(iter(lambda: chan.recv_stderr(65536), b""))
-        return chan.recv_exit_status(), out, err
+        drain.join()
+        return chan.recv_exit_status(), out, b"".join(errs)
 
     def install_helper(self):
         """Copy rmpp-pen with `cat >` (works without sftp-server) and check it executes. The
