@@ -747,11 +747,22 @@ const Hybrid = {
     for (const b of L.boxes) {
       if (b.k === "sticker") { if (!lit) this.drawSticker(ctx, f, L, b); continue; }
       if (lit && !(b.k !== "pad" && lit.includes(b.n))) continue;
-      const [x, y, w, h] = this.box(f, L, b), g = Math.max(1, 5 * s);
+      if (b.k === "pbtn" && !lit) continue;   // drawn with the pad: one outline, as on the tablet
+      // the pad's outline takes in its two buttons; a held button is a black block inside its half
+      const whole = b.k === "pad" ? { ...b, h: b.h + this.PAD_BTN } : b;
+      const [x, y, w, h] = this.box(f, L, whole), g = Math.max(1, (b.k === "pbtn" ? 16 : 5) * s);
       ctx.lineWidth = Math.max(1, 2.5 * s);
       ctx.strokeStyle = "#111"; ctx.fillStyle = lit ? "#111" : "#fff";
       roundRect(ctx, x + g, y + g, w - 2 * g, h - 2 * g, (b.k === "pad" ? 22 : 12) * s);
       if (b.k !== "bar") { ctx.fill(); ctx.stroke(); }
+      if (b.k === "pad") {  // the line over the two buttons, and the one between them
+        const line = (x0, y0, x1, y1) => {
+          const [ax, ay] = this.toView(f, x0 / L.W, y0 / L.H), [bx, by] = this.toView(f, x1 / L.W, y1 / L.H);
+          ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke();
+        };
+        line(b.x + 5, b.y + b.h, b.x + b.w - 5, b.y + b.h);
+        line(b.x + b.w / 2, b.y + b.h, b.x + b.w / 2, b.y + b.h + this.PAD_BTN - 5);
+      }
       if (!b.t) continue;
       ctx.save(); ctx.translate(x + w / 2, y + h / 2);
       if (this.rot(f)) ctx.rotate(Math.PI / 2);

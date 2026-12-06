@@ -1875,19 +1875,25 @@ Window {
                            color: parent.on ? "white" : "black" }
                 }
             }
-            Rectangle {  // the pad: an outline only; the finger needs no mark (the PC's cursor moves)
-                visible: win.kb.pad !== null
-                x: win.kb.pad ? win.kb.pad.x + 5 : 0; y: win.kb.pad ? win.kb.pad.y + 5 : 0
-                width: win.kb.pad ? win.kb.pad.w - 10 : 0; height: win.kb.pad ? win.kb.pad.h - 10 : 0
-                radius: 22; color: "white"; border.color: "black"; border.width: 3; antialiasing: false
-            }
-            Repeater {  // the pad's left and right mouse buttons
-                model: win.kb.pad !== null ? ["left", "right"] : []
-                Rectangle {
-                    property var r: modelData === "left" ? win.kb.pbl : win.kb.pbr
-                    property bool on: win.kbHi && !!win.padBtn[modelData]
-                    x: r ? r.x + 5 : 0; y: r ? r.y + 5 : 0; width: r ? r.w - 10 : 0; height: r ? r.h - 10 : 0
-                    radius: 22; color: on ? "black" : "white"; border.color: "black"; border.width: 3; antialiasing: false
+            Item {  // the pad and its two mouse buttons: one outline, a line over the buttons and one
+                    // between them (Ted). The finger needs no mark: the PC's cursor moves.
+                id: padBox
+                property var d: win.kb.pad
+                property real cut: d ? d.h - 5 : 0     // where the button strip starts, from the outline's top
+                visible: d !== null
+                x: d ? d.x + 5 : 0; y: d ? d.y + 5 : 0
+                width: d ? d.w - 10 : 0; height: d ? d.h + win.kbPadBtnH - 10 : 0
+                Rectangle { anchors.fill: parent; radius: 22; color: "white"; border.color: "black"; border.width: 3; antialiasing: false }
+                Rectangle { x: 0; y: padBox.cut - 1; width: padBox.width; height: 3; color: "black"; antialiasing: false }
+                Rectangle { x: Math.round(padBox.width / 2) - 1; y: padBox.cut; width: 3; height: padBox.height - padBox.cut; color: "black"; antialiasing: false }
+                Repeater {  // a held button, when key highlight is on
+                    model: ["left", "right"]
+                    Rectangle {
+                        visible: win.kbHi && !!win.padBtn[modelData]
+                        x: index * padBox.width / 2 + 11; y: padBox.cut + 11
+                        width: padBox.width / 2 - 22; height: padBox.height - padBox.cut - 22
+                        radius: 12; color: "black"; antialiasing: false
+                    }
                 }
             }
             Repeater {  // stickers beside the pad
