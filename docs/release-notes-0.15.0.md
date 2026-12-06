@@ -38,6 +38,7 @@ Tap the mode tab at the tablet's bottom right to switch between Tablet and Hybri
 - **Wi-Fi rest.** If the PC goes quiet for ten minutes during a Wi-Fi session, the tablet turns its light off and saves power until the PC is back.
 - **Panels.** Each panel kind (Shortcuts, Mask, Tracing) has a *Show button* setting (Always or Pen hover) and a separate *Finger tap only* switch. *Edit* opens a panel for editing even while it is switched off.
 - **Messages on the tablet** show as a pill at the bottom edge when no open panel can show them.
+- **Connection messages on the tablet.** It says *Cable connected* or *Wi-Fi connected* when a session starts, *Cable connected* / *Cable disconnected* when the cable goes in or out during a Wi-Fi session, *Cable disconnected* before it hands the screen back after the cable is pulled, and *Wi-Fi connection lost* while the PC cannot be heard over Wi-Fi.
 - **Licences.** Every package carries `LICENSE` and `THIRD-PARTY-NOTICES.md`, also shown under *Settings → About → Licences*.
 
 ## Changed
@@ -49,14 +50,16 @@ Tap the mode tab at the tablet's bottom right to switch between Tablet and Hybri
 - The shortcut editor is a card beside the panel, sized by its contents.
 - *Stretch* (*Calibrate → Fit*) carries a warning that strokes come out slightly warped.
 - The Windows tray menu follows Windows' dark or light mode.
+- Fixed: with *Connect over Wi-Fi automatically*, a Wi-Fi session was labelled USB in the status bar, with the cable's address in its tooltip.
+- The status bar's tooltip is two lines (address and pen rate, then the kernel), and a tooltip with a long word grows to hold it.
 - Button titles hold up to 32 characters and shrink to fit in up to three lines.
 - The shortcut panel shows the ReDrawable name beside its icon. Tooltips also appear on keyboard focus and no longer break words like "Wi-Fi" or "Ctrl+Z" across lines.
 - The builds download pinned, checksum-verified parts, and a release can only be published from the exact commit it was built from.
 
 ## Notes
 
-- Tested on a reMarkable Paper Pro with firmware 3.29, on Windows 11. The reMarkable 2 and 1 programs now include Hybrid mode, but nobody has run it on those tablets yet.
-- Not yet tried on hardware in this version: the pairing question for a changed tablet, the Wi-Fi rest, and the Linux builds.
+- Tested on a reMarkable Paper Pro (kernel 6.18.37), on Windows 11. The reMarkable 2 and 1 programs now include Hybrid mode, but nobody has run it on those tablets yet.
+- Not yet tried on hardware in this version: the pairing question for a changed tablet, the Wi-Fi rest, the connection messages on the tablet, and the Linux builds.
 - Swipe typing uses word lists from SCOWL and word counts from Google Books Ngrams (CC BY 3.0); see `pc/swipe/`.
 - The Windows builds are not code-signed. SmartScreen may warn the first time: click *More info*, then *Run anyway*.
 - `SHA256SUMS.txt` lists the checksum of every download.

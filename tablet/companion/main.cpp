@@ -93,12 +93,13 @@ static void on_message(QtMsgType, const QMessageLogContext &, const QString &msg
 
 // Wi-Fi sessions: the PC says "alive" every 20 s, because no silence ends such a session. When
 // that stops (PC asleep, crashed, out of range) the tablet keeps the screen, but:
+//   after 45 s    the screen says "Wi-Fi connection lost", until the PC is heard again;
 //   after 1 min   a "quiet" mark in run.sh's lock folder lets a new session take over;
 //   after 10 min  it rests: front light off and Wi-Fi power saving back on, until the PC is
 //                 heard again. Nothing is restarted, and the power button still ends the session.
 static const char *QUIET_MARK = "/tmp/rmpp-companion.lock/quiet";
 struct Rest {
-    bool beats = false, quiet = false, asleep = false;
+    bool beats = false, quiet = false, asleep = false, lost = false;
     int bl_power = -1;
     QElapsedTimer pc;
 };
@@ -125,10 +126,20 @@ static void rest_heard(Rest *r, QObject *root) {
     r->pc.restart();
     if (r->quiet) { r->quiet = false; unlink(QUIET_MARK); }
     if (r->asleep) rest_set(r, root, false);
+    if (r->lost) {
+        r->lost = false;
+        QMetaObject::invokeMethod(root, "command", Q_ARG(QVariant, QString("linklost 0")));
+        QMetaObject::invokeMethod(root, "command", Q_ARG(QVariant, QString("say Wi-Fi connected")));
+    }
 }
 static void rest_check(Rest *r, QObject *root) {
     if (!r->beats) return;
     qint64 ms = r->pc.elapsed();
+    if (!r->lost && ms > 45 * 1000) {   // two heartbeats missed
+        r->lost = true;
+        fprintf(stderr, "companion: no word from the PC for 45 s\n");
+        QMetaObject::invokeMethod(root, "command", Q_ARG(QVariant, QString("linklost 1")));
+    }
     if (!r->quiet && ms > 60 * 1000) {
         r->quiet = true;
         FILE *f = fopen(QUIET_MARK, "w");
@@ -383,10 +394,15 @@ int main(int argc, char **argv) {
     auto *heard = new QElapsedTimer;
     heard->start();
     auto *watchdog = new QTimer(&app);
-    QObject::connect(watchdog, &QTimer::timeout, &app, [heard] {
+    // The screen says why before it goes back to the notebook app (Ted): the cable's network on the
+    // tablet (usb0) without a carrier is a pulled cable; anything else is a PC that stopped answering.
+    QObject::connect(watchdog, &QTimer::timeout, &app, [heard, root, watchdog] {
         if (heard->elapsed() > 5000) {
-            fprintf(stderr, "companion: no keepalive from the PC for 5 s, exiting\n");
-            QGuiApplication::quit();
+            watchdog->stop();
+            bool cable_out = read_int("/sys/class/net/usb0/carrier") == 0;
+            fprintf(stderr, "companion: no keepalive from the PC for 5 s (%s), exiting\n", cable_out ? "cable out" : "cable state unknown or in");
+            QMetaObject::invokeMethod(root, "command", Q_ARG(QVariant, QString(cable_out ? "say Cable disconnected" : "say Connection to the PC lost")));
+            QTimer::singleShot(1500, [] { QGuiApplication::quit(); });
         }
     });
     watchdog->start(1000);

@@ -818,6 +818,7 @@ class Companion:
         if "first frame drawn" in line:
             self.engine.refresh_mapper()  # the side panel now takes part of the tablet
             self.engine.sync_companion()
+            self.send("say " + self.engine.link_words())  # cable or Wi-Fi: the tablet says which
             if self.engine.model.frontlight:
                 threading.Thread(target=self.engine.apply_light, daemon=True).start()
             self.engine.changed()
@@ -2323,8 +2324,13 @@ class Engine:
         """Plug-and-play: notice the USB link coming and going, connect when it appears."""
         while not self._stop.is_set():
             host = self.cfg["host"]
-            if self.connected:
-                link, ssh = True, True  # the live session is proof enough; don't poke the tablet
+            if self.connected or (self.worker and self.worker.is_alive()):
+                # The live session is proof enough; don't poke the tablet. A session still logging
+                # in counts too: working the link out afresh here forgot that it was reached over
+                # Wi-Fi ("Connect over Wi-Fi automatically" knocks only every 10 s), so a Wi-Fi
+                # session was shown, and handled, as a cable one.
+                link, ssh = True, True
+                self.cable_watch(host)
             else:
                 # 10.11.99.x is the tablet's USB network; any other address (SSH over Wi-Fi)
                 # can only be found by knocking.
@@ -2388,6 +2394,24 @@ class Engine:
                     and time.time() >= self.retry_at and not (self.worker and self.worker.is_alive())):
                 self.connect()
             self._stop.wait(1.0)
+
+    def cable_watch(self, host):
+        """During a Wi-Fi session: tell the tablet when the cable goes in or out (Ted, 2026-12-06).
+        Asks this PC's routing table only. With Follow the cable a plugged-in cable takes the
+        session over instead, and that session announces itself."""
+        if self.via != "wifi" or not self.connected or not host.startswith("10.11.99."):
+            self.cable_seen = None
+            return
+        cable, seen = usb_link(host), getattr(self, "cable_seen", None)
+        self.cable_seen = cable
+        if seen is None or cable == seen or (cable and self.cfg.get("cable_switch")):
+            return
+        self.companion.send("say Cable connected" if cable else "say Cable disconnected")
+
+    def link_words(self):
+        """What the tablet shows when its screen starts: how this session reaches it."""
+        note, self.link_note = getattr(self, "link_note", ""), ""
+        return note or ("Wi-Fi connected" if self.via == "wifi" else "Cable connected")
 
     def open_tablet(self):
         """Log in to the tablet. Wherever it answers, cable included, it must show the SSH key this
@@ -2694,6 +2718,7 @@ class Engine:
                     and not self.link and not self.manual_off):
                 # unplugged: carry on over Wi-Fi, as if Connect were pressed
                 print("cable out: switching from USB to Wi-Fi", flush=True)
+                self.link_note = "Cable out, Wi-Fi connected"   # what the Wi-Fi session will say on the tablet
                 self.wifi_go = time.time() + 25
                 self.wifi_knock = self.wifi_lost = self.wifi_search_at = 0
                 self.wifi_up = False

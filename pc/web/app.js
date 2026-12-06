@@ -191,8 +191,9 @@ function statusBar(s) {
   // how it is connected stays in the bar; the address, kernel and pen rate are a hover away
   $("#sbMeta").textContent = S.connected ? (S.via === "wifi" ? "Wi-Fi" : "USB") : "";
   const detail = S.connected
-    ? [S.via === "wifi" ? S.cfg.wifi_host : S.cfg.host, S.device && S.device.kernel ? "kernel " + S.device.kernel : "",
-       r && r.tablet ? `pen ${r.tablet} Hz` : ""].filter(Boolean).join(" · ")
+    // two lines at most (Ted): address and pen rate, then the kernel, which is one long word
+    ? [[S.via === "wifi" ? S.cfg.wifi_host : S.cfg.host, r && r.tablet ? `pen ${r.tablet} Hz` : ""].filter(Boolean).join(" · "),
+       S.device && S.device.kernel ? "kernel " + S.device.kernel : ""].filter(Boolean).join("\n")
     : S.ssh ? S.cfg.host : "";
   $("#sbName").dataset.tip = $("#sbMeta").dataset.tip = detail;
   $("#sbCal").hidden = !uncal;
@@ -3061,7 +3062,14 @@ const Tip = {
     if (!this.el) { this.el = document.createElement("div"); this.el.className = "tip"; document.body.appendChild(this.el); }
     const r = t.getBoundingClientRect(), e = this.el;
     // words break only at spaces: "Wi-Fi", "F1-F12", "Ctrl+Z" never split across lines (Ted)
-    e.innerHTML = esc(t.dataset.tip).replace(/\S*[-+/]\S*/g, w => `<span class="nw">${w}</span>`); e.classList.add("on");
+    // a tip with line breaks is set line by line, each on one line, and the box takes their width
+    const lines = t.dataset.tip.includes("\n");
+    e.classList.toggle("lines", lines); e.style.maxWidth = "";
+    e.innerHTML = lines ? t.dataset.tip.split("\n").map(l => `<div>${esc(l)}</div>`).join("")
+      : esc(t.dataset.tip).replace(/\S*[-+/]\S*/g, w => `<span class="nw">${w}</span>`);
+    e.classList.add("on");
+    // a word longer than the box (it never splits) widens the box instead of sticking out of it
+    if (e.scrollWidth > e.clientWidth) e.style.maxWidth = Math.min(innerWidth - 16, e.scrollWidth + e.offsetWidth - e.clientWidth) + "px";
     const w = e.offsetWidth, h = e.offsetHeight, m = 8;
     let x = Math.min(Math.max(m, r.left), innerWidth - w - m), y = r.bottom + 6;
     if (y + h > innerHeight - m) y = r.top - h - 6;

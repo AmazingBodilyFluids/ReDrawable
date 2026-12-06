@@ -441,6 +441,7 @@ ol.steps li .sub { color:var(--dim2); font-size:12px; margin-top:2px; }
 .tip.on { opacity:1; }
 .tip { overflow-wrap:normal; word-break:normal; hyphens:manual; }
 .tip .nw { white-space:nowrap; }
+.tip.lines { max-width:none; white-space:nowrap; }
 /* Home: settings scroll in the left column; the tablet preview stays put on the right */
 .home-split { display:grid; grid-template-columns:minmax(320px, 430px) minmax(0, 1fr); gap:16px; align-items:start; }
 /* the picture without a frame: the tablet itself fills the column, which stays in view */

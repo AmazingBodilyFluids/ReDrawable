@@ -373,13 +373,15 @@ Window {
 
     // To the PC: one line on stderr, picked out by the C++ message handler.
     function act(s) { console.warn("ACT:" + s) }
-    function say(s) { toast = s; toastTimer.restart() }
+    function say(s, ms) { toast = s; toastTimer.interval = ms || 1600; toastTimer.restart() }
     // An open shortcut panel shows the message in its profile row; in every other state (panels
     // folded or off, Hybrid) it is a pill at the bottom edge. `resting` keeps one there while the
     // PC is silent on Wi-Fi (main.cpp, "asleep").
     property bool resting: false
+    property bool linkLost: false   // Wi-Fi: no word from the PC for 45 s (main.cpp, "linklost")
     readonly property bool toastInPanel: mode === "ink" && !imodeOn && ((panelOnL && panelOpen) || (panelOnR && panelOpenR))
-    readonly property string pillText: toast !== "" && !toastInPanel ? toast : resting ? "Waiting for the PC" : ""
+    readonly property string pillText: toast !== "" && !toastInPanel ? toast : resting ? "Waiting for the PC"
+                                       : linkLost ? "Wi-Fi connection lost" : ""
     // Tablet mode: the pen-fast e-paper mode shows a change only where the pen moves, so the pill
     // needs the short Content pass. Hybrid runs in Mono, which shows it by itself.
     onPillTextChanged: if (!imodeOn) refreshScreen()
@@ -442,6 +444,8 @@ Window {
         }
         else if (c === "toast") say(a.join(" "))
         else if (c === "asleep") resting = a[0] === "1"
+        else if (c === "linklost") linkLost = a[0] === "1"
+        else if (c === "say") say(a.join(" "), 3000)   // the link: cable or Wi-Fi, connected or gone (Ted)
         else if (c === "gesturelist") { try { gestureList = JSON.parse(a.join(" ")) } catch (e) { gestureList = [] } }
         else if (c === "state") {
             for (var i = 0; i + 1 < a.length; i += 2) {

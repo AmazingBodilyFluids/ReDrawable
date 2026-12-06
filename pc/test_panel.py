@@ -1105,6 +1105,61 @@ class WiFi(unittest.TestCase):
         self.watch_once(e)
         self.assertEqual(searched, [1])
 
+    def test_a_wifi_session_stays_wifi_while_it_logs_in(self):
+        # Ted, 2026-12-06: "in wireless mode the footer still says USB". With "Connect over Wi-Fi
+        # automatically" the knock comes every 10 s; in between, the watch worked the link out afresh
+        # and forgot the session being opened was a Wi-Fi one.
+        e = self.engine(via="", connected=False, wifi=True, wifi_host="192.168.0.100", host_key="ssh-ed25519 AAAAkey",
+                        onboarded=True, wifi_auto=True)
+        e.worker = None
+        e.link = e.ssh_port = e.wifi_up = False
+        e.wifi_go = e.wifi_knock = e.wifi_lost = e.wifi_search_at = 0
+        e.wifi_search = None
+        e.manual_off, e.retry_at = False, 0
+        e.set_status = lambda k, t: setattr(e, "status", (k, t))
+        real_link, core.usb_link = core.usb_link, lambda h: False
+        self.addCleanup(setattr, core, "usb_link", real_link)
+        core.port_open = lambda h, *a, **k: h == "192.168.0.100"
+        started = []
+        real_w, core.Worker = core.Worker, lambda eng: types.SimpleNamespace(start=lambda: started.append(1), is_alive=lambda: True, connected=False)
+        self.addCleanup(setattr, core, "Worker", real_w)
+        for _ in range(4):                          # the knock, then three rounds while it logs in
+            self.watch_once(e)
+        self.assertEqual((e.via, started, e.link, e.ssh_port), ("wifi", [1], True, True))
+        e.worker.connected = True
+        self.watch_once(e)
+        self.assertEqual((e.connected, e.via), (True, "wifi"))
+
+    def test_the_tablet_is_told_how_it_is_connected(self):
+        e = self.engine(via="usb", connected=True, wifi=True, wifi_host="192.168.0.100")
+        self.assertEqual(e.link_words(), "Cable connected")
+        e.via = "wifi"
+        self.assertEqual(e.link_words(), "Wi-Fi connected")
+        e.link_note = "Cable out, Wi-Fi connected"  # left by the switch from the cable
+        self.assertEqual(e.link_words(), "Cable out, Wi-Fi connected")
+        self.assertEqual(e.link_words(), "Wi-Fi connected")   # said once
+
+    def test_cable_in_and_out_during_a_wifi_session_reaches_the_tablet(self):
+        e = self.engine(via="wifi", connected=True, wifi=True, wifi_host="192.168.0.100", cable_switch=False)
+        said, cable = [], [False]
+        e.companion = types.SimpleNamespace(send=said.append)
+        real_link, core.usb_link = core.usb_link, lambda h: cable[0]
+        self.addCleanup(setattr, core, "usb_link", real_link)
+        for state in (False, False, True, True, False, False):
+            cable[0] = state
+            e.cable_watch("10.11.99.1")
+        self.assertEqual(said, ["say Cable connected", "say Cable disconnected"])   # once per change, none at the start
+        said.clear()
+        e.cfg["cable_switch"] = True                # Follow the cable: the cable session speaks for itself
+        cable[0] = True
+        e.cable_watch("10.11.99.1")
+        self.assertEqual(said, [])
+        e.via = "usb"                               # a cable session: nothing to watch
+        e.cable_watch("10.11.99.1")
+        cable[0] = False
+        e.cable_watch("10.11.99.1")
+        self.assertEqual((said, e.cable_seen), ([], None))
+
     def test_wifi_button_gives_up_with_a_message(self):
         e = self.engine(via="", connected=False, wifi=True, wifi_host="192.168.0.100", host_key="", onboarded=True)
         e.worker = None
