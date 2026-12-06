@@ -33,6 +33,11 @@ Preset: Three-finger swipe for undo and redo, two fingers to pan and pinch to zo
 ![Finger rings and the gesture duck showing a five-finger rotate](docs/screenshots/gestures.png)
 
 
+### Hybrid mode: keyboard and touchpad
+
+Tap the mode tab at the tablet's bottom right and the screen becomes a full keyboard with a touchpad, while the pen keeps working as a pen over the whole screen. Landscape puts the touchpad under the keys like a laptop; the rotate button turns it upright. The touchpad has left and right buttons, two-finger scroll or canvas drag, pinch to zoom and three- and four-finger gestures. The top row's F-keys can send your own shortcuts, and you can swipe across the letters to type whole words (English).
+
+
 ### Paper patterns
 
 Lined, squared, dots, crosses, isometric or blueprint paper under your strokes, at the spacing you pick. Switch it from the app or from the tablet itself.
