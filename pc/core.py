@@ -66,7 +66,7 @@ DEFAULTS = {
     # touch contacts bigger than this are a palm; 0 = off. In Qt's units, about 0.75 x the panel's raw
     # TOUCH_MAJOR: measured fingertips 6-16 (raw 8-21), resting palm edge 19-49 (raw 25-63)
     "palm_size": 20,
-    "touchpad_speed": 1.0,
+    "touchpad_speed": 1.0,         # Hybrid's touchpad: cursor pixels per screen pixel of finger travel
     "input_mode": "tablet",        # the tablet's mode tab: tablet (pen tablet) | hybrid (keyboard + touchpad, pen everywhere)
     "kb_turn": False,              # the hybrid screen turned a quarter against the tablet screen (upright)
     # hybrid / touchpad, two fingers: swipe up scrolls up | down, or pan = they drag the canvas
@@ -78,7 +78,7 @@ DEFAULTS = {
     "stickers": {},                # hybrid, landscape: side ("left"/"right") -> version of sticker-<side>.png
     "pad_gestures": "mixed",       # touchpad gestures: mixed (3 fingers undo/redo, 4 Windows) | drawing | windows
     "swipe_words": [],             # swipe typing: words the user picked from the suggestions (learned)         # hybrid keys turn black while pressed (the toggle by the mode tab)
-    "pressure_smooth": 0.0,  # 0 = off; up to 1 = strongest (rt.PressureSmoother)  # touchpad finger mode: cursor pixels per screen pixel of finger travel
+    "pressure_smooth": 0.0,  # 0 = off; up to 1 = strongest (rt.PressureSmoother)
     "panel_buttons": None,  # filled from DEFAULT_BUTTONS below; always the active profile's buttons
     "panel_buttons_right": None,  # the same for the right-hand panel (DEFAULT_BUTTONS_RIGHT)
     # named button sets, cycled with the arrows on the tablet panel: [{"name", "buttons"}]
@@ -251,9 +251,11 @@ BUTTON_KINDS = ("shortcut", "hold", "pen", "snap", "clear", "trace", "light", "m
 TITLE_MAX = 32  # a button or key title: the tablet sets it in up to three lines, smaller the longer it is
 MASK_N = penmask.N
 # fingers: "shortcuts" turns gestures into keys (pan = Space+drag ...); "windows" hands every
-# contact to Windows as real touch, so apps do their own scrolling, zooming and inertia; "touchpad"
-# makes the fingers a laptop touchpad (cursor, tap to click, two-finger scroll: touchpad.py)
-TOUCH_MODES = ("shortcuts", "windows", "touchpad")
+# contact to Windows as real touch, so apps do their own scrolling, zooming and inertia. These two
+# are a profile's Finger mode. "touchpad" (cursor, tap to click, two-finger scroll: touchpad.py) is
+# what touch_mode() gives in Hybrid only: it was a Finger mode too until Hybrid took its place
+# (Ted, 2026-12-06), and a profile saved with it goes back to "shortcuts".
+TOUCH_MODES = ("shortcuts", "windows")
 NATIVE_TOUCH = ("windows", "touchpad")  # the tablet hands its fingers over and runs no gestures
 PAPERS = ("plain", "lined", "squared", "dots", "cross", "blueprint", "isometric")
 TRACE_MAX_BYTES = 30 * 1024 * 1024
@@ -290,7 +292,13 @@ def preset_profiles(skip=()):
 
 def load_profiles(cfg):
     """Settings from before profiles had one layout: it becomes the first profile."""
+    try:   # the Touchpad finger mode is gone: choosing it had switched the finger gestures off
+        was_pad = cfg["panel_profiles"][int(cfg.get("panel_profile") or 0)].get("touch") == "touchpad"
+    except (KeyError, IndexError, TypeError, ValueError, AttributeError):
+        was_pad = False
     cfg["panel_profiles"] = clean_profiles(cfg.get("panel_profiles"), cfg.get("panel_buttons"))
+    if was_pad:
+        cfg["gestures"] = True
     if int(cfg.get("presets_version") or 0) < PRESETS_VERSION:  # existing profiles stay; new presets join after them
         cfg["panel_profiles"] += preset_profiles(p["name"] for p in cfg["panel_profiles"])
         cfg["presets_version"] = PRESETS_VERSION
@@ -1085,7 +1093,7 @@ class Engine:
         self.gestures_n = 0
         self.trail_seen = 0     # the last pen report the page has had
         self.touch_out = None   # WindowsTouch, made when a profile first uses Windows touch
-        self.touchpad = None    # touchpad.TouchPad, made when a profile first uses touchpad mode
+        self.touchpad = None    # touchpad.TouchPad, made when Hybrid's touchpad is first used
         self.load_masks()
         self.load_traces()
         self.one_open()

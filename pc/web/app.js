@@ -275,7 +275,6 @@ function render() {
   $("#threshV").textContent = Math.round(S.cfg.threshold * 100) + "%";
   $("#smoothV").textContent = smoothText(S.cfg.pressure_smooth);
   $("#tpSpeedV").textContent = (+S.cfg.touchpad_speed).toFixed(1) + "×";
-  $("#tpSpeedRow").hidden = S.touch_mode !== "touchpad";
   const pr = S.pen_rate;
   $("#rateText").textContent = pr && pr.tablet ? [`Pen ${pr.tablet} Hz`, pr.pc ? `PC ${pr.pc} Hz` : "",
     pr.per_read ? `${pr.per_read} / ${pr.per_read_max} per read` : "", pr.wait_ms != null ? `wait ≤ ${pr.wait_ms} ms` : ""].filter(Boolean).join(" · ")

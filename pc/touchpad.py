@@ -1,4 +1,5 @@
-"""Touchpad finger mode: the tablet's touch screen works like a laptop touchpad.
+"""Hybrid's touchpad: that part of the tablet's touch screen works like a laptop touchpad.
+(Until 2026-12-06 it was also a Finger mode in Tablet mode, over the whole screen.)
 
 One finger moves the cursor (relative, like a touchpad, not to where the finger is). A quick tap
 clicks, a two-finger tap right-clicks, two fingers dragging up or down scroll. Tap, then touch

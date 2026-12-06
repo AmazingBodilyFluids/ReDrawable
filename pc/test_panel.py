@@ -1577,13 +1577,35 @@ class TouchPadMode(unittest.TestCase):
 
     def test_engine_keeps_fingers_live_in_native_modes(self):
         e = bare_engine()
-        for mode, flag in (("shortcuts", "0"), ("windows", "1"), ("touchpad", "1")):
+        for mode, flag in (("shortcuts", "0"), ("windows", "1")):
             e.cfg["panel_profiles"] = [{"name": "A", "buttons": [], "buttons_right": [], "touch": mode}]
             e.cfg["panel_profile"] = 0
             e.cfg["gestures"] = mode == "shortcuts"
             self.assertEqual(e.touch_mode(), mode)
             self.assertTrue(e.gesture_list())  # the sheet still lists what fingers do
-        self.assertEqual(core.clean_profiles([{"name": "A", "buttons": [], "touch": "touchpad"}], [])[0]["touch"], "touchpad")
+        e.cfg["input_mode"], e.cfg["gestures"] = "hybrid", False
+        self.assertEqual(e.touch_mode(), "touchpad")   # Hybrid's pad is the only touchpad now
+        self.assertTrue(e.gesture_list())
+
+    def test_touchpad_finger_mode_is_gone_from_tablet_mode(self):
+        # Ted, 2026-12-06: Hybrid took its place. A profile saved with it goes back to Shortcuts, and
+        # the finger gestures that choosing it had switched off come back on.
+        self.assertNotIn("touchpad", core.TOUCH_MODES)
+        self.assertEqual(core.clean_profiles([{"name": "A", "buttons": [], "touch": "touchpad"}], [])[0]["touch"], "shortcuts")
+        self.assertEqual(core.clean_profiles([{"name": "A", "buttons": [], "touch": "windows"}], [])[0]["touch"], "windows")
+        cfg = {"panel_profiles": [{"name": "A", "buttons": [], "touch": "shortcuts"}, {"name": "B", "buttons": [], "touch": "touchpad"}],
+               "panel_profile": 1, "gestures": False, "presets_version": core.PRESETS_VERSION}
+        core.load_profiles(cfg)
+        self.assertEqual([p["touch"] for p in cfg["panel_profiles"]], ["shortcuts", "shortcuts"])
+        self.assertTrue(cfg["gestures"])
+        cfg = {"panel_profiles": [{"name": "A", "buttons": [], "touch": "shortcuts"}, {"name": "B", "buttons": [], "touch": "touchpad"}],
+               "panel_profile": 0, "gestures": False, "presets_version": core.PRESETS_VERSION}
+        core.load_profiles(cfg)
+        self.assertFalse(cfg["gestures"])              # switched off by hand in a Shortcuts profile: stays off
+        e = bare_engine({"input_mode": "tablet"})
+        e.cfg["panel_profiles"] = core.clean_profiles([{"name": "A", "buttons": [], "touch": "touchpad"}], [])
+        e.cfg["panel_profile"] = 0
+        self.assertEqual(e.touch_mode(), "shortcuts")
 
 
 class PressureSmoothing(unittest.TestCase):
