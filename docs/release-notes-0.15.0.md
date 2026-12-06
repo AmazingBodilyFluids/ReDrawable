@@ -34,11 +34,11 @@ Tap the mode tab at the tablet's bottom right to switch between Tablet and Hybri
 ## New: everything else
 
 - **Pairing.** The app now remembers the tablet's identity on the cable too, not only over Wi-Fi. If a different device answers at the tablet's address, the app stops before logging in and asks whether to pair with it. *Settings → Tablet* shows the paired tablet and its key fingerprint, with a Forget button.
-- **Wi-Fi options** under *Settings → App*: *Connect over Wi-Fi automatically*, and *Follow the cable* (plugging the cable in moves a Wi-Fi session to USB, and pulling it out carries on over Wi-Fi).
+- **Wi-Fi options** under *Settings → App*: *Connect over Wi-Fi automatically*, and *Follow the cable*: plugging the cable in moves a Wi-Fi session to USB, and pulling it out carries on over Wi-Fi. The tablet screen stays up while the session moves, so the notebook app does not come back in between. After the cable is pulled the tablet waits up to 30 seconds for the PC to return over Wi-Fi.
 - **Wi-Fi rest.** If the PC goes quiet for ten minutes during a Wi-Fi session, the tablet turns its light off and saves power until the PC is back.
 - **Panels.** Each panel kind (Shortcuts, Mask, Tracing) has a *Show button* setting (Always or Pen hover) and a separate *Finger tap only* switch. *Edit* opens a panel for editing even while it is switched off.
 - **Messages on the tablet** show as a pill at the bottom edge when no open panel can show them.
-- **Connection messages on the tablet.** It says *Cable connected* or *Wi-Fi connected* when a session starts, *Cable connected* / *Cable disconnected* when the cable goes in or out during a Wi-Fi session, *Cable disconnected* before it hands the screen back after the cable is pulled, and *Wi-Fi connection lost* while the PC cannot be heard over Wi-Fi.
+- **Connection messages on the tablet.** It says *Cable connected* or *Wi-Fi connected* when a session starts or moves to the other link, *Cable connected* / *Cable disconnected* when the cable goes in or out during a Wi-Fi session, *Cable disconnected* after the cable is pulled, and *Wi-Fi connection lost* while the PC cannot be heard over Wi-Fi.
 - **Licences.** Every package carries `LICENSE` and `THIRD-PARTY-NOTICES.md`, also shown under *Settings → About → Licences*.
 
 ## Changed
@@ -58,8 +58,8 @@ Tap the mode tab at the tablet's bottom right to switch between Tablet and Hybri
 
 ## Notes
 
-- Tested on a reMarkable Paper Pro (kernel 6.18.37), on Windows 11. The reMarkable 2 and 1 programs now include Hybrid mode, but nobody has run it on those tablets yet.
-- Not yet tried on hardware in this version: the pairing question for a changed tablet, the Wi-Fi rest, the connection messages on the tablet, and the Linux builds.
+- Tested on a reMarkable Paper Pro with firmware 3.30, on Windows 11. The reMarkable 2 and 1 programs now include Hybrid mode, but nobody has run it on those tablets yet.
+- Not yet tried on hardware in this version: the pairing question for a changed tablet, the Wi-Fi rest, and the Linux builds.
 - Swipe typing uses word lists from SCOWL and word counts from Google Books Ngrams (CC BY 3.0); see `pc/swipe/`.
 - The Windows builds are not code-signed. SmartScreen may warn the first time: click *More info*, then *Run anyway*.
 - `SHA256SUMS.txt` lists the checksum of every download.
