@@ -379,9 +379,10 @@ Window {
     // PC is silent on Wi-Fi (main.cpp, "asleep").
     property bool resting: false
     property bool linkLost: false   // Wi-Fi: no word from the PC for 45 s (main.cpp, "linklost")
+    property string linkWait: ""    // Follow the cable: the PC went silent and is waited for (main.cpp, "linkwait TEXT")
     readonly property bool toastInPanel: mode === "ink" && !imodeOn && ((panelOnL && panelOpen) || (panelOnR && panelOpenR))
     readonly property string pillText: toast !== "" && !toastInPanel ? toast : resting ? "Waiting for the PC"
-                                       : linkLost ? "Wi-Fi connection lost" : ""
+                                       : linkWait !== "" ? linkWait : linkLost ? "Wi-Fi connection lost" : ""
     // Tablet mode: the pen-fast e-paper mode shows a change only where the pen moves, so the pill
     // needs the short Content pass. Hybrid runs in Mono, which shows it by itself.
     onPillTextChanged: if (!imodeOn) refreshScreen()
@@ -445,6 +446,7 @@ Window {
         else if (c === "toast") say(a.join(" "))
         else if (c === "asleep") resting = a[0] === "1"
         else if (c === "linklost") linkLost = a[0] === "1"
+        else if (c === "linkwait") linkWait = a.join(" ")
         else if (c === "say") say(a.join(" "), 3000)   // the link: cable or Wi-Fi, connected or gone (Ted)
         else if (c === "gesturelist") { try { gestureList = JSON.parse(a.join(" ")) } catch (e) { gestureList = [] } }
         else if (c === "state") {

@@ -28,7 +28,15 @@
 // (undo, redo, smaller, bigger, brush, eraser, zoomin, zoomout, fit, down/up KEY, pen 0|1, snap 0|1).
 //   quit
 //   alive            Wi-Fi sessions only, every 20 s: the PC is still there (see Rest below)
+//   linger N         a silent PC is waited for N seconds (Follow the cable: it will come back on Wi-Fi)
+//   handover         the PC is about to come back over the other link: stay up to 20 s without it
+//   attached, eof    from the session relay below: a new SSH session took over; the old one closed
 // Exits on stdin EOF or 5 s without "ping" (PC gone), the power button, SIGTERM/SIGHUP/SIGINT.
+//
+// Two ways to run. Plain (commands on stdin), as above. And split, which is what run.sh does: the
+// screen runs apart from any SSH session with `--fifo PATH` (commands from that FIFO, output to the
+// log file), and each SSH session runs `rmpp-companion --session LOCKDIR LOG` to join them. That
+// lets the session move between Wi-Fi and the cable while the screen stays up.
 
 #include <QGuiApplication>
 #include <QFontDatabase>
@@ -43,14 +51,20 @@
 #include <QTimer>
 #include <QVariant>
 
+#include <cerrno>
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <dlfcn.h>
 #include <fcntl.h>
 #include <linux/input.h>
+#include <poll.h>
+#include <string>
+#include <sys/inotify.h>
 #include <sys/ioctl.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include "name_font.h"
@@ -109,6 +123,160 @@ static int read_int(const char *path) {
     if (f) { if (fscanf(f, "%d", &v) != 1) v = -1; fclose(f); }
     return v;
 }
+// The cable's network on the tablet: usb0, and a second one (usb1) for the other kind of PC driver
+// (seen on a Paper Pro with firmware 3.30). 1 = a cable carries a link, 0 = none does, -1 = can't tell.
+static int cable_state() {
+    int seen = -1;
+    for (int i = 0; i < 4; i++) {
+        char p[64];
+        snprintf(p, sizeof p, "/sys/class/net/usb%d/carrier", i);
+        int v = read_int(p);
+        if (v == 1) return 1;
+        if (v == 0) seen = 0;
+    }
+    return seen;
+}
+
+// The session moving between Wi-Fi and the cable (Ted, 2026-12-06: no restart of the notebook app
+// in between). "open" in run.sh's lock folder tells a new session it may join this screen.
+static const char *OPEN_MARK = "/tmp/rmpp-companion.lock/open";
+struct Link {
+    int linger = 0;        // seconds a silent PC is waited for ("linger N"); 0 = the usual 5 s and out
+    bool armed = false;    // "handover": the PC said it is coming back over the other link
+    bool open = false;     // the mark is set
+    bool waiting = false;  // the screen says so
+};
+static void link_open(Link *l) {
+    if (l->open) return;
+    l->open = true;
+    FILE *f = fopen(OPEN_MARK, "w");
+    if (f) fclose(f);
+}
+static void link_clear(Link *l, QObject *root) {
+    if (l->open) unlink(OPEN_MARK);
+    if (l->waiting) QMetaObject::invokeMethod(root, "command", Q_ARG(QVariant, QString("linkwait")));
+    l->armed = l->open = l->waiting = false;
+}
+
+// ---------------------------------------------------------------------------- session relay
+// `rmpp-companion --session LOCKDIR LOG [--attach] [--patient]`: what one SSH session from the PC
+// runs. The PC's lines go into the FIFO LOCKDIR/in, the log's new lines go back to the PC.
+//   --attach   the screen is already up: start at the end of the log and tell it ("attached")
+//   --patient  Wi-Fi: the PC sends no pings, so the screen gets its ping every second from here,
+//              and no stretch of silence on a stalled link ends the session
+// The relay ends when the PC closes its side (then the screen is told "eof"), when another session
+// takes its place (LOCKDIR/session names that one), or when the screen is gone. No Qt in here.
+static long long now_ms() {
+    timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return t.tv_sec * 1000LL + t.tv_nsec / 1000000;
+}
+static int session_owner(const char *lock) {
+    char p[200];
+    snprintf(p, sizeof p, "%s/session", lock);
+    return read_int(p);
+}
+static bool put_all(int fd, const char *d, size_t n) {   // non-blocking fd: short waits while it is full
+    int tries = 0;
+    while (n) {
+        ssize_t w = write(fd, d, n);
+        if (w > 0) { d += w; n -= size_t(w); tries = 0; continue; }
+        if (w < 0 && (errno == EAGAIN || errno == EINTR) && ++tries < 300) { usleep(10000); continue; }
+        return false;
+    }
+    return true;
+}
+static int session_main(int argc, char **argv) {
+    const char *lock = nullptr, *log = nullptr;
+    bool attach = false, patient = false;
+    for (int i = 2; i < argc; i++) {
+        if (!strcmp(argv[i], "--attach")) attach = true;
+        else if (!strcmp(argv[i], "--patient")) patient = true;
+        else if (!lock) lock = argv[i];
+        else if (!log) log = argv[i];
+    }
+    if (!lock || !log) { fprintf(stderr, "usage: rmpp-companion --session LOCKDIR LOG [--attach] [--patient]\n"); return 2; }
+    std::signal(SIGPIPE, SIG_IGN);
+    char path[256];
+    // The session before this one may still sit there (its PC side vanished without a word: a
+    // pulled cable closes nothing). It is ended first, so only one relay feeds the screen.
+    int me = getpid(), old = session_owner(lock);
+    if (old > 1 && old != me) {
+        char comm[64] = "";
+        snprintf(path, sizeof path, "/proc/%d/comm", old);
+        if (FILE *f = fopen(path, "r")) { if (!fgets(comm, sizeof comm, f)) comm[0] = 0; fclose(f); }
+        if (!strncmp(comm, "rmpp-companion", 14)) kill(old, SIGTERM);
+    }
+    snprintf(path, sizeof path, "%s/session", lock);
+    if (FILE *f = fopen(path, "w")) { fprintf(f, "%d\n", me); fclose(f); }
+    snprintf(path, sizeof path, "%s/in", lock);
+    mkfifo(path, 0600);   // whoever comes first makes it
+    int in = open(path, O_RDWR | O_NONBLOCK | O_CLOEXEC);   // read-write: opening never waits for the other end
+    if (in < 0) { printf("companion: session: can't open %s\n", path); return 2; }
+    int lf = -1;
+    for (int i = 0; i < 100 && (lf = open(log, O_RDONLY | O_CLOEXEC)) < 0; i++) usleep(50000);
+    if (lf < 0) { printf("companion: session: can't open %s\n", log); return 2; }
+    fcntl(1, F_SETFL, fcntl(1, F_GETFL) | O_NONBLOCK);   // a stalled link must not stall the pings
+    std::string out, held, scan;
+    if (attach) {
+        lseek(lf, 0, SEEK_END);
+        out = "companion: attached to the running screen\n";
+        put_all(in, "attached\n", 9);
+    }
+    int ino = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+    if (ino >= 0 && inotify_add_watch(ino, log, IN_MODIFY) < 0) { close(ino); ino = -1; }
+    static const char END[] = "companion: screen returned to xochitl";
+    long long fed = now_ms(), checked = now_ms(), ended_at = 0;
+    bool ended = false;
+    char b[8192];
+    for (;;) {
+        pollfd p[3] = {{0, POLLIN, 0}, {ino, POLLIN, 0}, {out.empty() ? -1 : 1, POLLOUT, 0}};
+        poll(p, 3, ino < 0 ? 20 : 250);
+        // PC -> screen, whole lines only, so a ping never lands inside one
+        if (p[0].revents & (POLLIN | POLLHUP | POLLERR)) {
+            ssize_t n = read(0, b, sizeof b);
+            if (n > 0) {
+                held.append(b, size_t(n));
+                size_t nl = held.rfind('\n');
+                if (nl == std::string::npos && held.size() > 65536) nl = held.size() - 1;   // no line is this long
+                if (nl != std::string::npos) {
+                    if (!put_all(in, held.data(), nl + 1)) return 1;
+                    held.erase(0, nl + 1);
+                    fed = now_ms();
+                }
+            } else if (n == 0 || (errno != EAGAIN && errno != EINTR)) {
+                // The PC closed its side. The screen decides what that means (it stays for a
+                // hand-over); a relay that has been replaced says nothing.
+                if (session_owner(lock) == me) put_all(in, "eof\n", 4);
+                return 0;
+            }
+        }
+        if (patient && now_ms() - fed >= 1000) { put_all(in, "ping\n", 5); fed = now_ms(); }
+        // screen -> PC
+        if (ino >= 0) while (read(ino, b, sizeof b) > 0) {}
+        ssize_t n;
+        while (!ended && out.size() < 65536 && (n = read(lf, b, sizeof b)) > 0) {
+            out.append(b, size_t(n));
+            scan.append(b, size_t(n));
+            if (scan.find(END) != std::string::npos) { ended = true; ended_at = now_ms(); }
+            if (scan.size() > 128) scan.erase(0, scan.size() - 64);
+        }
+        if (!out.empty()) {
+            ssize_t w = write(1, out.data(), out.size());
+            if (w > 0) out.erase(0, size_t(w));
+            else if (w < 0 && errno != EAGAIN && errno != EINTR) return 1;   // nobody reads any more
+        }
+        if (ended && (out.empty() || now_ms() - ended_at > 2000)) return 0;
+        if (now_ms() - checked >= 1000) {
+            checked = now_ms();
+            struct stat st;
+            if (stat(lock, &st) != 0) return 0;                 // the screen is gone
+            int owner = session_owner(lock);
+            if (owner > 1 && owner != me) return 0;             // another session took this one's place
+        }
+    }
+}
+
 static void rest_set(Rest *r, QObject *root, bool asleep) {
     char path[96];
     snprintf(path, sizeof path, "%s/bl_power", FRONTLIGHT);
@@ -129,7 +297,8 @@ static void rest_heard(Rest *r, QObject *root) {
     if (r->lost) {
         r->lost = false;
         QMetaObject::invokeMethod(root, "command", Q_ARG(QVariant, QString("linklost 0")));
-        QMetaObject::invokeMethod(root, "command", Q_ARG(QVariant, QString("say Wi-Fi connected")));
+        // the same Wi-Fi session is back; a session that joined says how it is connected itself
+        if (r->beats) QMetaObject::invokeMethod(root, "command", Q_ARG(QVariant, QString("say Wi-Fi connected")));
     }
 }
 static void rest_check(Rest *r, QObject *root) {
@@ -249,6 +418,16 @@ static QQuickItem *try_pen_mode_item(QQuickItem *parent) {
 }
 
 int main(int argc, char **argv) {
+    if (argc > 1 && !strcmp(argv[1], "--session")) return session_main(argc, argv);
+    // --fifo PATH: commands come from that FIFO instead of stdin (run.sh --hold). Opened for
+    // reading and writing, so it never reports EOF when a session's relay goes away.
+    int cmd_fd = 0;
+    for (int i = 1; i + 1 < argc; i++)
+        if (!strcmp(argv[i], "--fifo")) {
+            mkfifo(argv[i + 1], 0600);
+            cmd_fd = open(argv[i + 1], O_RDWR | O_NONBLOCK | O_CLOEXEC);
+            if (cmd_fd < 0) { fprintf(stderr, "companion: can't open %s\n", argv[i + 1]); return 2; }
+        }
     // stdout/stderr go through a pipe to the PC; keep the e-paper engine's own prints in order
     // with ours instead of arriving in a block at exit.
     setvbuf(stdout, nullptr, _IOLBF, 0);
@@ -386,8 +565,8 @@ int main(int argc, char **argv) {
     }
 
     // Commands from the PC; EOF means the PC side is gone, so give the screen back.
-    fcntl(0, F_SETFL, fcntl(0, F_GETFL) | O_NONBLOCK);
-    auto *in = new QSocketNotifier(0, QSocketNotifier::Read, &app);
+    fcntl(cmd_fd, F_SETFL, fcntl(cmd_fd, F_GETFL) | O_NONBLOCK);
+    auto *in = new QSocketNotifier(cmd_fd, QSocketNotifier::Read, &app);
     QByteArray *buf = new QByteArray;
     // The PC sends "ping" every second. A pulled cable or sleeping PC never produces EOF here,
     // so silence for 5 s also gives the screen (and the pen) back to xochitl.
@@ -395,12 +574,31 @@ int main(int argc, char **argv) {
     heard->start();
     auto *watchdog = new QTimer(&app);
     // The screen says why before it goes back to the notebook app (Ted): the cable's network on the
-    // tablet (usb0) without a carrier is a pulled cable; anything else is a PC that stopped answering.
-    QObject::connect(watchdog, &QTimer::timeout, &app, [heard, root, watchdog] {
-        if (heard->elapsed() > 5000) {
+    // tablet without a carrier is a pulled cable; anything else is a PC that stopped answering.
+    // With "linger" (Follow the cable) a silent PC is waited for instead: the screen stays, says
+    // "Cable disconnected", and a session arriving over Wi-Fi may join it (the "open" mark).
+    auto *link = new Link;
+    unlink(OPEN_MARK);
+    QObject::connect(watchdog, &QTimer::timeout, &app, [heard, root, watchdog, link] {
+        qint64 ms = heard->elapsed();
+        if (link->linger > 0 && !link->armed) {
+            if (ms > 1500) link_open(link);   // one ping missed: a session arriving over Wi-Fi may join
+            if (ms > 5000 && !link->waiting) {
+                link->waiting = true;
+                bool out = cable_state() == 0;
+                fprintf(stderr, "companion: no keepalive from the PC for 5 s (%s), waiting up to %d s for it\n",
+                        out ? "cable out" : "cable state unknown or in", link->linger);
+                QMetaObject::invokeMethod(root, "command", Q_ARG(QVariant, QString(out ? "linkwait Cable disconnected" : "linkwait Waiting for the PC")));
+            }
+        }
+        qint64 limit = link->armed ? 20000 : link->linger > 0 ? link->linger * 1000 : 5000;
+        if (ms > limit) {
             watchdog->stop();
-            bool cable_out = read_int("/sys/class/net/usb0/carrier") == 0;
-            fprintf(stderr, "companion: no keepalive from the PC for 5 s (%s), exiting\n", cable_out ? "cable out" : "cable state unknown or in");
+            bool cable_out = cable_state() == 0 && !link->waiting && !link->armed;
+            fprintf(stderr, "companion: no keepalive from the PC for %d s (%s), exiting\n", int(limit / 1000),
+                    cable_state() == 0 ? "cable out" : "cable state unknown or in");
+            unlink(OPEN_MARK);
+            QMetaObject::invokeMethod(root, "command", Q_ARG(QVariant, QString("linkwait")));
             QMetaObject::invokeMethod(root, "command", Q_ARG(QVariant, QString(cable_out ? "say Cable disconnected" : "say Connection to the PC lost")));
             QTimer::singleShot(1500, [] { QGuiApplication::quit(); });
         }
@@ -411,13 +609,12 @@ int main(int argc, char **argv) {
     auto *restTimer = new QTimer(&app);
     QObject::connect(restTimer, &QTimer::timeout, &app, [rest, root] { rest_check(rest, root); });
     restTimer->start(5000);
-    QObject::connect(in, &QSocketNotifier::activated, &app, [buf, root, in, heard, rest] {
-        heard->restart();
+    QObject::connect(in, &QSocketNotifier::activated, &app, [buf, root, in, heard, rest, link, cmd_fd] {
         char tmp[4096];
         ssize_t r;
         bool eof = false;
         while (true) {
-            r = read(0, tmp, sizeof tmp);
+            r = read(cmd_fd, tmp, sizeof tmp);
             if (r > 0) { buf->append(tmp, r); continue; }
             if (r == 0) eof = true;
             break;
@@ -427,8 +624,40 @@ int main(int argc, char **argv) {
             QString line = QString::fromUtf8(buf->left(nl)).trimmed();
             buf->remove(0, nl + 1);
             if (line == "quit") { QGuiApplication::quit(); return; }
-            if (line == "ping") continue;   // on Wi-Fi these come from run.sh, not from the PC
+            if (line == "eof") {
+                // A session's SSH side closed without "quit". Usually that is the PC gone, and the
+                // screen goes back at once. During a hand-over, or with Follow the cable, it is the
+                // old link ending: carry on, and the watchdog above decides how long to wait.
+                if (link->armed || link->linger > 0) { fprintf(stderr, "companion: the session closed; waiting for the next one\n"); continue; }
+                fprintf(stderr, "companion: the session closed, exiting\n");
+                QGuiApplication::quit();
+                return;
+            }
+            heard->restart();
+            if (line == "ping") {   // on Wi-Fi these come from the session relay, not from the PC
+                if ((link->open || link->waiting) && !link->armed) link_clear(link, root);   // the same session is back
+                continue;
+            }
             if (line.isEmpty()) continue;
+            if (line == "handover") {
+                link->armed = true;
+                link_open(link);
+                fprintf(stderr, "companion: the PC is moving to the other link\n");
+                continue;
+            }
+            if (line == "attached") {
+                link_clear(link, root);
+                rest->beats = false;   // a Wi-Fi session says "alive" again at once; a cable one never does
+                rest_heard(rest, root);
+                fprintf(stderr, "companion: a new session joined this screen\n");
+                continue;
+            }
+            if (line.startsWith("linger ")) {
+                int n = line.mid(7).toInt();
+                link->linger = n < 0 ? 0 : n > 120 ? 120 : n;
+                if (!link->linger && !link->armed) link_clear(link, root);
+                continue;
+            }
             rest_heard(rest, root);
             if (line == "alive") { rest->beats = true; continue; }
             QMetaObject::invokeMethod(root, "command", Q_ARG(QVariant, line));

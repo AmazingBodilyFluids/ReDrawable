@@ -1200,7 +1200,7 @@ class WiFi(unittest.TestCase):
         self.assertTrue(c.running)
         e, w, c, log, wait = self.screen_rig(since_stop=3600, refusals=9)
         e.screen_up(w, wait=wait)
-        self.assertEqual(log.count("start"), 3)     # and not for ever
+        self.assertEqual(log.count("start"), 8)     # and not for ever
 
     def test_no_screen_for_a_session_that_is_gone(self):
         e, w, c, log, wait = self.screen_rig(since_stop=1.0)
@@ -1211,6 +1211,63 @@ class WiFi(unittest.TestCase):
         c.running = True                            # already up (two requests at once)
         e.screen_up(w, wait=wait)
         self.assertNotIn("start", log)
+
+    def test_cable_into_a_wifi_session_hands_the_screen_over(self):
+        # Ted, 2026-12-06: "we don't want the tablet rebooting when the cable connected or
+        # disconnected, ideally the modes switch seamlessly". The Wi-Fi session tells the screen to
+        # stay ("handover") instead of closing it ("quit"), and the cable session joins it.
+        e = self.engine(via="wifi", connected=True, wifi=True, wifi_host="192.168.0.100", host_key="ssh-ed25519 AAAAkey",
+                        onboarded=True, cable_switch=True)
+        sent, closed = [], []
+        chan = types.SimpleNamespace(sendall=lambda b: sent.append(b.decode().strip()), exit_status_ready=lambda: False,
+                                     shutdown_write=lambda: closed.append(1))
+        c = core.Companion(e)
+        c.chan = chan
+        c.moving.set = c.moving.set                 # (the tablet's answer is not simulated: the wait times out)
+        c.moving.wait = lambda t: sent.append("waited")
+        e.companion = c
+        e.worker = types.SimpleNamespace(connected=True, is_alive=lambda: True, shutdown=lambda: sent.append("worker closed"))
+        e.link = e.ssh_port = True
+        e.manual_off, e.retry_at, e.pair = False, 0, None
+        real_link, core.usb_link = core.usb_link, lambda h: True
+        self.addCleanup(setattr, core, "usb_link", real_link)
+        core.port_open = lambda *a, **k: True
+        self.watch_once(e)
+        self.assertEqual(sent, ["handover", "waited", "worker closed"])     # no "quit"
+        self.assertEqual((closed, c.chan, e.worker), ([1], None, None))
+        self.assertLess(e.HANDOVER - (time.time() - c.started_at), 1.1)     # the cable session need not wait 4 s
+
+    def test_the_tablet_waits_for_this_pc_only_with_follow_the_cable(self):
+        e = self.engine(via="usb", connected=True, wifi=True, wifi_host="192.168.0.100", cable_switch=True)
+        self.assertEqual(e.linger_s(), 30)
+        e.cfg["cable_switch"] = False
+        self.assertEqual(e.linger_s(), 0)
+        e.cfg.update(cable_switch=True, wifi_host="")
+        self.assertEqual(e.linger_s(), 0)
+
+    def test_a_joined_screen_is_brought_up_to_date(self):
+        e = self.engine(via="usb", connected=True)
+        done = []
+        e.refresh_mapper = lambda: done.append("mapper")
+        e.sync_companion = lambda: done.append("sync")
+        e.apply_light = lambda: done.append("light")
+        e.changed = lambda: done.append("changed")
+        e.model = types.SimpleNamespace(frontlight=True)
+        c = core.Companion(e)
+        c.chan = types.SimpleNamespace(sendall=lambda b: done.append(b.decode().strip()), exit_status_ready=lambda: False)
+        c._line("companion: attached to the running screen")
+        self.assertEqual(done, ["mapper", "sync", "say Cable connected", "changed"])   # as on a first frame, light left alone
+
+    def test_an_old_session_ending_late_leaves_the_new_screen_alone(self):
+        e = self.engine(via="usb", connected=True)
+        old = types.SimpleNamespace(connected=False, tab=None)
+        e.worker = types.SimpleNamespace(connected=True, tab=object(), is_alive=lambda: True)
+        e.companion.chan = "the cable session's channel"
+        e.touchpad = None
+        e.mouse = types.SimpleNamespace(end=lambda: None)
+        e.keys = types.SimpleNamespace(release_all=lambda: None)
+        e.on_disconnected(old)
+        self.assertEqual(e.companion.chan, "the cable session's channel")
 
     def test_wifi_button_gives_up_with_a_message(self):
         e = self.engine(via="", connected=False, wifi=True, wifi_host="192.168.0.100", host_key="", onboarded=True)

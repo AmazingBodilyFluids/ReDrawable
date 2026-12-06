@@ -706,6 +706,7 @@ class Companion:
         self.log = collections.deque(maxlen=300)
         self.started_at = 0
         self.refused = False    # run.sh found the last session still holding the screen
+        self.moving = threading.Event()   # the tablet confirmed "handover"
 
     def trace_remote(self, path, tid="x"):
         """Copy the tracing image to the tablet (once per file version); its path there, or ""."""
@@ -766,8 +767,11 @@ class Companion:
         tab.run(f"mkdir -p {self.REMOTE}")
         for name in self.FILES:  # the app built for this model, under the one name run.sh starts
             local = self.engine.model.companion if name == "rmpp-companion" else name
+            # Written beside the old file and swapped in: a session that joins a running screen
+            # must not write into the program and script that screen is running from.
             with open(os.path.join(src, local), "rb") as f:
-                tab.run(f"cat > {self.REMOTE}/{name} && chmod 755 {self.REMOTE}/{name}", f.read())
+                tab.run(f"cat > {self.REMOTE}/{name}.new && chmod 755 {self.REMOTE}/{name}.new && "
+                        f"mv -f {self.REMOTE}/{name}.new {self.REMOTE}/{name}", f.read())
         chan = tab.client.get_transport().open_session()
         # Patient (Wi-Fi): run.sh feeds the app its pings on the tablet and keeps the tablet
         # and its Wi-Fi awake, so a stalled link never times the screen out.
@@ -819,11 +823,14 @@ class Companion:
         print("tablet screen:", line, flush=True)
         if "not starting another" in line:
             self.refused = True
-        if "first frame drawn" in line:
+        if "moving to the other link" in line:
+            self.moving.set()
+        joined = "attached to the running screen" in line   # the session moved; the screen never closed
+        if "first frame drawn" in line or joined:
             self.engine.refresh_mapper()  # the side panel now takes part of the tablet
             self.engine.sync_companion()
             self.send("say " + self.engine.link_words())  # cable or Wi-Fi: the tablet says which
-            if self.engine.model.frontlight:
+            if self.engine.model.frontlight and not joined:
                 threading.Thread(target=self.engine.apply_light, daemon=True).start()
             self.engine.changed()
         if line == "companion: closed":
@@ -859,6 +866,21 @@ class Companion:
                 self.chan.sendall((line + "\n").encode())
             except Exception:
                 pass
+
+    def handover(self):
+        """The session is about to move to the other link (the cable went in during a Wi-Fi
+        session). The screen is told to stay up without us, and this side lets go of it; the next
+        session joins it (run.sh), so the notebook app never comes back in between."""
+        if self.chan is not None:
+            self.moving.clear()
+            self.send("handover")
+            self.moving.wait(1.5)   # its answer: the word arrived before this link is closed
+            try:
+                self.chan.shutdown_write()
+            except Exception:
+                pass
+            self.chan = None
+        self.started_at = time.time() - 3   # nothing is handed back, so the next start need not wait
 
     def stop(self):
         if self.chan is not None:
@@ -1331,6 +1353,8 @@ class Engine:
                    "trace_panel", "trace_side", "trace_strip_open", "trace_show",
                    "taps", "input_mode", "kb_top", "swipe_type", "kb_highlight", "kb_ink"):
             self.sync_companion()
+        if key in ("cable_switch", "wifi"):
+            self.companion.send(f"linger {self.linger_s()}")
         if key in ("mask_contrast", "mask_invert"):
             self.push_mask()
             self.push_strip()
@@ -2370,9 +2394,10 @@ class Engine:
                         self.maybe_search_wifi()
             if (self.connected and self.via == "wifi" and self.cfg.get("cable_switch") and host.startswith("10.11.99.")
                     and usb_link(host) and port_open(host, 22)):
-                # the cable went in during a Wi-Fi session: move to USB (the watch connects it next round)
+                # the cable went in during a Wi-Fi session: move to USB (the watch connects it next
+                # round). The tablet screen stays up and the cable session joins it.
                 print("cable in: switching from Wi-Fi to USB", flush=True)
-                self.companion.stop()
+                self.companion.handover()
                 w, self.worker = self.worker, None
                 if w:
                     w.shutdown()
@@ -2411,6 +2436,15 @@ class Engine:
         if seen is None or cable == seen or (cable and self.cfg.get("cable_switch")):
             return
         self.companion.send("say Cable connected" if cable else "say Cable disconnected")
+
+    LINGER = 30  # seconds; the PC looks for the tablet on Wi-Fi for 25 s after the cable is pulled
+
+    def linger_s(self):
+        """How long the tablet screen waits for a PC that went silent before it hands back to the
+        notebook app. With Follow the cable and Wi-Fi set up, this PC comes back over the other
+        link, and the screen stays for it."""
+        follow = self.cfg.get("cable_switch") and self.cfg.get("wifi") and self.cfg.get("wifi_host")
+        return self.LINGER if follow else 0
 
     def link_words(self):
         """What the tablet shows when its screen starts: how this session reaches it."""
@@ -2612,7 +2646,7 @@ class Engine:
         it used to be asked once only, so the app said Connected while the tablet showed its
         notebooks (Ted, 2026-12-06). If the tablet says the old session still holds the screen,
         it is asked again."""
-        for attempt in range(3):
+        for attempt in range(8):   # long enough for a screen nobody joined to give up (20 s) and hand back
             gap = self.HANDOVER - (time.time() - self.companion.started_at)
             if gap > 0:
                 wait(gap + 0.1)
@@ -2727,13 +2761,15 @@ class Engine:
                 "Wi-Fi is off here. The tablet still takes Wi-Fi logins until it's next plugged in, when the app switches that off."}
 
     def on_disconnected(self, worker):
-        self.companion.chan = None
         if self.touchpad:
             self.touchpad.mute()  # the pad's own canvas drag ends here too
         self.mouse.end()
         self.keys.release_all()  # never leave Ctrl/Alt/Shift/Space (or a pan drag) held down
         if self.touchpad:
             self.touchpad.release_holds()  # nor a mouse button from the pad's button areas
+        if worker is self.worker or self.worker is None:
+            # not when a newer session has the screen already (the old one of a hand-over ending late)
+            self.companion.chan = None
         if worker is self.worker:
             self.output_on = False
             self.cal = None
@@ -2900,6 +2936,7 @@ class Engine:
         c.send("area " + " ".join(f"{a:.4f}" for a in self.effective_area()))
         c.send(f"fade {int(self.cfg['trail_ms'])}")
         c.send(f"state pen {int(self.output_on)} snap {int(bool(self.cfg.get('snap')))}")
+        c.send(f"linger {self.linger_s()}")
         if self.model.frontlight and self.light_now is not None:
             c.send(f"light {self.light_now}")
         c.send(f"paper {self.cfg.get('paper', 'plain')} {float(self.cfg.get('paper_mm', 5)) * self.model.px_per_mm:.1f}")
