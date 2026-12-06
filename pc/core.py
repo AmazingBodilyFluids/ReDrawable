@@ -71,6 +71,7 @@ DEFAULTS = {
     "kb_turn": False,              # the hybrid screen turned a quarter against the tablet screen (upright)
     "pad_scroll": "up" if sys.platform.startswith("linux") else "down",  # hybrid / touchpad: swipe up scrolls up | down
     "kb_highlight": False,
+    "kb_ink": False,               # Hybrid: the tablet shows the pen's strokes (the toggle next to swipe typing)
     "swipe_type": True,            # hybrid keyboard: a finger sliding across the letters types a word
     "kb_top": {},                  # hybrid top row: F-keys replaced by shortcuts (clean_kb_top)
     "stickers": {},                # hybrid, landscape: side ("left"/"right") -> version of sticker-<side>.png
@@ -1311,7 +1312,7 @@ class Engine:
                    "paper", "paper_mm", "trace_file", "trace_opacity", "trace_scale", "trace_x", "trace_y",
                    "trace_adjust", "mask_on", "mask_invert", "mask_panel", "mask_strip_open",
                    "trace_panel", "trace_side", "trace_strip_open", "trace_show",
-                   "taps", "input_mode", "kb_top", "swipe_type", "kb_highlight"):
+                   "taps", "input_mode", "kb_top", "swipe_type", "kb_highlight", "kb_ink"):
             self.sync_companion()
         if key in ("mask_contrast", "mask_invert"):
             self.push_mask()
@@ -2021,6 +2022,12 @@ class Engine:
             with self.lock:
                 self.cfg["kb_highlight"] = arg == "1"
                 self.save()
+            return
+        elif name == "kbink":  # the show-strokes toggle next to those
+            with self.lock:
+                self.cfg["kb_ink"] = arg == "1"
+                self.save()
+            self.changed()
             return
         elif name == "kbswipe":  # the swipe-typing toggle next to it
             with self.lock:
@@ -2800,7 +2807,7 @@ class Engine:
             return
         self.refresh_mapper()  # the panel's share of the tablet depends on mode and rotation
         c.send(f"rot {self.companion_rotation()}")
-        c.send(f"imode {self.cfg.get('input_mode', 'tablet')} {int(bool(self.cfg.get('kb_turn')))} {int(bool(self.cfg.get('kb_highlight')))} {int(bool(self.cfg.get('swipe_type', True)))}")
+        c.send(f"imode {self.cfg.get('input_mode', 'tablet')} {int(bool(self.cfg.get('kb_turn')))} {int(bool(self.cfg.get('kb_highlight')))} {int(bool(self.cfg.get('swipe_type', True)))} {int(bool(self.cfg.get('kb_ink')))}")
         c.send("kbtop " + json.dumps(kb_top_labels(self.cfg.get("kb_top"))))
         self.push_stickers()
         shown = self.panel_shown()

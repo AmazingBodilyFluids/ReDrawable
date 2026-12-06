@@ -655,6 +655,24 @@ class InputModes(unittest.TestCase):
         e.tablet_action("key shift 1"); e.tablet_action("keytap g")
         self.assertEqual(sorted(e.live()["keys"]), ["g", "shift"])
 
+    def test_show_pen_strokes_toggle_is_kept_and_sent(self):
+        # Ted, 2026-12-06: "next to swipe typing and key highlights ... an option to show strokes"
+        self.assertFalse(core.DEFAULTS["kb_ink"])
+        e = self.engine(input_mode="hybrid")
+        e.lock, e.save = threading.RLock(), lambda: None
+        e.tablet_action("kbink 1")
+        self.assertTrue(e.cfg["kb_ink"])
+        sent = []
+        e.companion = types.SimpleNamespace(running=True, send=sent.append, chan=None)
+        e.refresh_mapper = e.push_stickers = lambda: None
+        try:
+            e.sync_companion()
+        except Exception:
+            pass  # the bare engine lacks what later lines of the sync need
+        self.assertIn("imode hybrid 0 0 1 1", sent)                       # mode, turn, highlight, swipe typing, strokes
+        e.tablet_action("kbink 0")
+        self.assertFalse(e.cfg["kb_ink"])
+
     def test_pen_is_a_pen_all_over_the_hybrid_screen(self):
         e = self.engine(input_mode="tablet", panel="left")
         f = core.PANEL_PX / 2160

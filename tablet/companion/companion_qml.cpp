@@ -274,7 +274,7 @@ Window {
     function epMode() {
         if (!penModeItem) return
         // fingers moving the image: the fast animation mode, one clean pass when they lift
-        var m = penDown && !imodeOn ? modePen : adj ? (modeAnim >= 0 ? modeAnim : modeUI) : epRefreshing ? modeContent
+        var m = penDown && (!imodeOn || kbInk) ? modePen : adj ? (modeAnim >= 0 ? modeAnim : modeUI) : epRefreshing ? modeContent
               : imodeOn ? (modeMono >= 0 ? modeMono : modeUI) : modePen
         if (m >= 0 && penModeItem.mode !== m) penModeItem.mode = m
     }
@@ -451,7 +451,11 @@ Window {
         } else if (c === "light") lightPct = parseInt(a[0])
         else if (c === "unlatch") latched = ({})
         else if (c === "swipecands") { swipeCands = a.filter(function (w) { return w !== "" }).slice(0, 4); if (swipeCands.length) swipeCandTimer.restart() }
-        else if (c === "imode") { imode = a[0] === "hybrid" ? "hybrid" : "tablet"; kbTurn = a[1] === "1"; kbHi = a[2] === "1"; kbSwipe = a[3] !== "0" }
+        else if (c === "imode") {
+            var im = a[0] === "hybrid" ? "hybrid" : "tablet", ki = a[4] === "1"
+            if (im !== imode || (kbInk && !ki)) { endStroke(); clearInk() }   // strokes belong to the screen they were drawn on
+            imode = im; kbTurn = a[1] === "1"; kbHi = a[2] === "1"; kbSwipe = a[3] !== "0"; kbInk = ki
+        }
     }
 
     // ------------------------------------------------ input modes: the mode tab (bottom right)
@@ -496,6 +500,7 @@ Window {
     property var stickers: ({})            // side -> the sticker's file on the tablet (PNG, colour + transparency)
     onStickersChanged: refreshScreen()     // one Content-mode pass, so colour reaches the panel
     property bool kbSwipe: true            // swipe typing on (the toggle left of the highlight one)
+    property bool kbInk: false             // Hybrid shows the pen's strokes (the toggle left of that one; Ted)
     property var kbDown: ({})              // key index or "t" + top-row index -> fingers on it (for kbHi)
     function kbBarAt(p) {  // the bottom-corner button under p: a media key name, "hilite", or ""
         if (!imodeOn) return ""
@@ -504,6 +509,7 @@ Window {
         if (p.y < fh - tabS || p.y >= fh) return ""
         if (p.x >= fw - 2 * tabS && p.x < fw - tabS) return "hilite"
         if (p.x >= fw - 3 * tabS && p.x < fw - 2 * tabS) return "swipe"
+        if (p.x >= fw - 4 * tabS && p.x < fw - 3 * tabS) return "ink"
         return ""
     }
     function kbMediaY() {  // top of the media column: landscape down to the bottom edge, upright down to the pad's foot
@@ -740,6 +746,10 @@ Window {
             if (kbBarAt(p) === g.bar) {
                 if (g.bar === "hilite") { kbHi = !kbHi; act("kbhl " + (kbHi ? 1 : 0)); say(kbHi ? "Key highlight on" : "Key highlight off") }
                 else if (g.bar === "swipe") { kbSwipe = !kbSwipe; act("kbswipe " + (kbSwipe ? 1 : 0)); say(kbSwipe ? "Swipe typing on" : "Swipe typing off") }
+                else if (g.bar === "ink") {
+                    kbInk = !kbInk; act("kbink " + (kbInk ? 1 : 0)); say(kbInk ? "Pen strokes on" : "Pen strokes off")
+                    if (!kbInk) { endStroke(); clearInk(); penDown = false }
+                }
                 else act("keytap " + g.bar)
             }
             return
@@ -810,7 +820,7 @@ Window {
     }
     property bool tabPen: false    // the pen went down on the mode tab
     function imodePen(pv, touching) {  // true if the tablet takes the pen (the PC may still use it)
-        if (imodeOn) return true       // hybrid: the pen is the PC's everywhere, no ink here
+        if (imodeOn) return !kbInk     // hybrid: the pen is the PC's everywhere; ink only with "show strokes" on
         var p = toFrame(pv)
         if (touching && !tabPen && modeTabHit(p)) { tabPen = true; modeTouch(p); return true }
         if (tabPen) { if (!touching) tabPen = false; return true }
@@ -828,6 +838,11 @@ Window {
             c.stroke(); c.beginPath()
             c.arc(-16, 8, 3, 0, 2 * Math.PI); c.fill(); c.beginPath()
             c.arc(16, -8, 3, 0, 2 * Math.PI); c.fill(); c.beginPath()
+            if (!on) { c.moveTo(-14, -14); c.lineTo(14, 14) }
+        } else if (n === "ink") {  // a pen and the line it leaves; struck through while off
+            c.moveTo(-2, 4); c.lineTo(10, -12); c.lineTo(15, -8); c.lineTo(3, 8); c.closePath()
+            c.moveTo(-2, 4); c.lineTo(-4, 11); c.lineTo(3, 8)
+            c.moveTo(-4, 11); c.bezierCurveTo(-10, 17, -12, 5, -18, 11)
             if (!on) { c.moveTo(-14, -14); c.lineTo(14, 14) }
         } else if (n === "hilite") {  // a key cap; filled while highlighting is on
             c.rect(-15, -15, 30, 30); c.stroke(); c.beginPath()
@@ -975,7 +990,8 @@ Window {
             if (gMode !== "" && gMode !== "dead") { endGesture(); sendTouch() }  // the pen came back: a hand on the screen is a palm
         }
         var p = view.mapFromItem(win.contentItem, px, py)
-        if (mode === "ink" && imodePen(p, touching)) { endStroke(); return }
+        if (mode === "ink" && imodePen(p, touching)) { endStroke(); penDown = false; return }
+        if (mode === "ink" && imodeOn) { inkPen(p, pressure, touching, eraser); return }   // Hybrid: strokes only, no panels under the pen
         if (anyHover && mode === "ink") peekPen(p, touching, inRange)
         var u = uiAt(p), mine = u !== null && !kindFingers(u.k)   // finger tap only: the pen draws through
         if (stripPen || (touching && mine && u.k !== "keys")) {  // the mask and tracing image panels take the pen (so does the PC)
@@ -998,6 +1014,9 @@ Window {
             if (!touching) sheetPen = false
             return
         }
+        inkPen(p, pressure, touching, eraser)
+    }
+    function inkPen(p, pressure, touching, eraser) {  // the pen on the drawing area: its trail
         penDown = touching
         if (held) {
             if (touching) return
@@ -1387,7 +1406,7 @@ Window {
             }
         }
 
-        Item { id: ink; objectName: "ink"; anchors.fill: parent }
+        Item { id: ink; objectName: "ink"; anchors.fill: parent; z: win.imodeOn ? 800 : 0 }   // Hybrid: over the keyboard screen
         Rectangle { id: epCover; visible: false; anchors.fill: parent; color: "black"; z: 1000 }
         Rectangle {  // one pixel that changes on each refresh, so the scene graph has a frame to send
             id: epNudge; property bool flip: false
@@ -1926,12 +1945,12 @@ Window {
 
         // ------------------------------------------------ hybrid's bottom corners: media keys, key-highlight toggle
         Repeater {
-            model: win.imodeOn ? win.kbBar.concat(["hilite", "swipe"]) : []
+            model: win.imodeOn ? win.kbBar.concat(["hilite", "swipe", "ink"]) : []
             Canvas {
                 property string n: modelData
-                property bool hi: n === "swipe" ? win.kbSwipe : win.kbHi
+                property bool hi: n === "swipe" ? win.kbSwipe : n === "ink" ? win.kbInk : win.kbHi
                 onHiChanged: requestPaint()
-                x: n === "hilite" ? win.fw - 2 * win.tabS : n === "swipe" ? win.fw - 3 * win.tabS : 0
+                x: n === "hilite" ? win.fw - 2 * win.tabS : n === "swipe" ? win.fw - 3 * win.tabS : n === "ink" ? win.fw - 4 * win.tabS : 0
                 y: index < win.kbBar.length ? win.kbMediaY() + index * win.tabS : win.fh - win.tabS
                 width: win.tabS; height: win.tabS
                 onPaint: win.drawBarIcon(getContext("2d"), n, width / 2, height / 2, hi)
