@@ -151,7 +151,8 @@ class MenuStyle:
         s = lambda n: int(round(n * self.scale))
         for it in menu.Items:
             if isinstance(it, WF.ToolStripMenuItem):
-                it.Padding = WF.Padding(s(4), s(7), s(4), s(7))   # rows as tall as Windows' own (36 px)
+                it.Padding = WF.Padding(s(4), s(8), s(4), s(8))   # rows as tall as Windows' own (36 px)
+                it.ShowShortcutKeys = False
         menu.Padding = WF.Padding(0, s(4), 0, s(4))
         if windows_build() >= 22000:
             menu.DropShadowEnabled = False   # the system's shadow follows the rounded corners; this one is square
@@ -184,7 +185,7 @@ class MenuStyle:
         return self.D.ColorTranslator.FromHtml(self.c[name])
 
     def refresh(self, dark=None):
-        """Take Windows' mode as it is now (dark = True / False forces one, for menu_preview)."""
+        """Take Windows' mode as it is now (dark = True / False forces one, for a check)."""
         if dark is None:
             dark = windows_dark()
         if dark is None:
@@ -271,7 +272,11 @@ class MenuStyle:
         pen.Dispose()
 
     def _text(self, e):
-        # again in the menu's own colours: WinForms picks its greys from the classic system colours
+        # again in the menu's own colours: WinForms picks its greys from the classic system colours.
+        # A menu row asks for its text twice, the label and then its shortcut over the same
+        # rectangle: with no shortcut the second is empty, and painting for it wiped the label.
+        if not e.Text:
+            return
         g, item = e.Graphics, e.Item
         hot = item.Selected and item.Enabled
         self._fill(g, "hover" if hot else "bg", e.TextRectangle)
@@ -293,43 +298,6 @@ def windows_build():
         return sys.getwindowsversion().build
     except Exception:
         return 0
-
-
-def menu_preview(path, dark=None, hot=1):
-    """Check tool, not used by the app: draws the tray menu to a PNG at path without showing it
-    (dark: True / False, None = as Windows is set; hot: the row drawn as under the pointer).
-    The system's rounded corners don't show in it.  python -c "import winextras; winextras.menu_preview('m.png')" """
-    import clr
-    clr.AddReference("System.Windows.Forms")
-    clr.AddReference("System.Drawing")
-    import System.Drawing as D
-    import System.Windows.Forms as WF
-    from System.Drawing.Imaging import ImageFormat
-    menu = WF.ContextMenuStrip()
-    for text in ("Open ReDrawable", "Disable pen input", "Hybrid mode", None, "Enable pen input", "Exit"):
-        menu.Items.Add(WF.ToolStripSeparator() if text is None else WF.ToolStripMenuItem(text))
-    menu.Items[0].Font = D.Font(menu.Items[0].Font, D.FontStyle.Bold)
-    menu.Items[2].Checked = True
-    menu.Items[4].Enabled = False
-    style = MenuStyle(menu)
-    style.refresh(dark)
-    style.rounded = False
-    menu.Handle   # makes the window, unseen
-    size = menu.GetPreferredSize(D.Size.Empty)
-    menu.Size = size
-    menu.PerformLayout()
-    selected = None
-    if hot is not None:
-        try:
-            menu.Items[hot].Select()
-            selected = bool(menu.Items[hot].Selected)
-        except Exception as ex:
-            selected = repr(ex)
-    bmp = D.Bitmap(size.Width, size.Height)
-    menu.DrawToBitmap(bmp, D.Rectangle(0, 0, size.Width, size.Height))
-    bmp.Save(path, ImageFormat.Png)
-    return {"size": (size.Width, size.Height), "dark": style.dark, "scale": style.scale, "error": style.told,
-            "selected": selected, "rows": [it.Height for it in menu.Items]}
 
 
 # ------------------------------------------------------------------ tray icon
