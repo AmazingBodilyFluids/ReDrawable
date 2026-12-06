@@ -101,6 +101,237 @@ class Resizer:
         self.drag = None
 
 
+# ------------------------------------------------------------------ the tray menu's look
+
+def windows_dark():
+    """True if Windows' own menus are dark: Settings > Personalisation > Colours, the Windows mode
+    (what the taskbar and its menus follow), or the app mode where that value is missing.
+    None if neither can be read."""
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+                            r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize") as key:
+            for name in ("SystemUsesLightTheme", "AppsUseLightTheme"):
+                try:
+                    return int(winreg.QueryValueEx(key, name)[0]) == 0
+                except OSError:
+                    continue
+    except OSError:
+        pass
+    return None
+
+
+# Dark: read off Windows 11's own tray menu on Ted's PC (2026-12-06; its hover shade is a guess).
+# Light: WinUI's flyout colours, not measured.
+MENU_COLORS = {
+    True: {"bg": "#232323", "hover": "#343434", "text": "#ffffff", "off": "#7d7d7d", "line": "#3b3b3b", "border": "#414141"},
+    False: {"bg": "#f9f9f9", "hover": "#ebebeb", "text": "#1a1a1a", "off": "#9b9b9b", "line": "#dedede", "border": "#cfcfcf"},
+}
+
+
+class MenuStyle:
+    """Makes a ContextMenuStrip look like Windows 11's own tray menus, dark or light as Windows is
+    set (Ted, 2026-12-06: WinForms' own drawing came out pitch black next to them).
+
+    WinForms offers no theme for this, so the renderer's events paint over what it drew: each event
+    fires right after the renderer's own drawing of that part. The colours are read again every
+    time the menu opens, so a change of Windows' mode shows at the next right-click. On Windows 11
+    the corners are rounded by the system; older Windows gets a plain one-pixel border."""
+
+    def __init__(self, menu):
+        import System.Drawing as D
+        import System.Drawing.Drawing2D as D2
+        import System.Windows.Forms as WF
+        self.D, self.D2, self.WF, self.menu = D, D2, WF, menu
+        self.c, self.dark, self.rounded, self.told = {}, None, False, False
+        try:
+            self.scale = max(1.0, menu.DeviceDpi / 96.0)
+        except Exception:
+            self.scale = 1.0
+        s = lambda n: int(round(n * self.scale))
+        for it in menu.Items:
+            if isinstance(it, WF.ToolStripMenuItem):
+                it.Padding = WF.Padding(s(4), s(7), s(4), s(7))   # rows as tall as Windows' own (36 px)
+        menu.Padding = WF.Padding(0, s(4), 0, s(4))
+        if windows_build() >= 22000:
+            menu.DropShadowEnabled = False   # the system's shadow follows the rounded corners; this one is square
+        r = WF.ToolStripProfessionalRenderer()
+        r.RoundedEdges = False
+        r.RenderToolStripBackground += self._safe(self._background)
+        r.RenderImageMargin += self._safe(self._background)
+        r.RenderToolStripBorder += self._safe(self._border)
+        r.RenderMenuItemBackground += self._safe(self._item)
+        r.RenderItemCheck += self._safe(self._check)
+        r.RenderItemText += self._safe(self._text)
+        r.RenderSeparator += self._safe(self._separator)
+        menu.Renderer = self.renderer = r
+        menu.Opening += self._safe(lambda e: self.refresh())
+        self.refresh()
+
+    def _safe(self, fn):
+        """A paint handler that can't take the UI thread down: an error is logged once, and that
+        part of the menu keeps WinForms' own drawing."""
+        def run(sender, e):
+            try:
+                fn(e)
+            except Exception as ex:
+                if not self.told:
+                    self.told = True
+                    print("tray menu drawing:", repr(ex), flush=True)
+        return run
+
+    def col(self, name):
+        return self.D.ColorTranslator.FromHtml(self.c[name])
+
+    def refresh(self, dark=None):
+        """Take Windows' mode as it is now (dark = True / False forces one, for menu_preview)."""
+        if dark is None:
+            dark = windows_dark()
+        if dark is None:
+            dark = True
+        self.dark, self.c = dark, MENU_COLORS[bool(dark)]
+        self.menu.BackColor = self.col("bg")
+        self.menu.ForeColor = self.col("text")
+        for it in self.menu.Items:
+            it.BackColor, it.ForeColor = self.col("bg"), self.col("text")
+        self.rounded = self._round()
+        self.menu.Invalidate()
+
+    def _round(self):
+        """Windows 11: rounded corners and the border from the system. False where that isn't there."""
+        if windows_build() < 22000:
+            return False
+        try:
+            hwnd, dwm = wt.HWND(self.menu.Handle.ToInt64()), ctypes.windll.dwmapi
+            rgb = self.col("border")
+            ok = dwm.DwmSetWindowAttribute(hwnd, 33, ctypes.byref(ctypes.c_int(2)), 4) == 0   # corner preference: round
+            dwm.DwmSetWindowAttribute(hwnd, 34, ctypes.byref(ctypes.c_uint(rgb.R | rgb.G << 8 | rgb.B << 16)), 4)  # border colour
+            return ok
+        except Exception:
+            return False
+
+    def _fill(self, g, name, rect):
+        b = self.D.SolidBrush(self.col(name))
+        g.FillRectangle(b, rect)
+        b.Dispose()
+
+    def _background(self, e):
+        self._fill(e.Graphics, "bg", e.AffectedBounds)
+
+    def _border(self, e):
+        # over WinForms' own border: the system draws the rounded one, else a plain line
+        w, h = e.ToolStrip.Width, e.ToolStrip.Height
+        p = self.D.Pen(self.col("bg" if self.rounded else "border"))
+        e.Graphics.DrawRectangle(p, 0, 0, w - 1, h - 1)
+        p.Dispose()
+
+    def _item_back(self, g, item):
+        """A row's ground: plain, or Windows' rounded highlight under the pointer."""
+        D = self.D
+        w, h = item.Width, item.Height
+        self._fill(g, "bg", D.Rectangle(0, 0, w, h))
+        if not (item.Selected and item.Enabled):
+            return False
+        s = self.scale
+        x, y, rw, rh, r = 4 * s, 1 * s, w - 8 * s, h - 2 * s, 4 * s
+        path = self.D2.GraphicsPath()
+        x, y, rw, rh, r = float(x), float(y), float(rw), float(rh), float(r)
+        path.AddArc(x, y, 2 * r, 2 * r, 180.0, 90.0)
+        path.AddArc(x + rw - 2 * r, y, 2 * r, 2 * r, 270.0, 90.0)
+        path.AddArc(x + rw - 2 * r, y + rh - 2 * r, 2 * r, 2 * r, 0.0, 90.0)
+        path.AddArc(x, y + rh - 2 * r, 2 * r, 2 * r, 90.0, 90.0)
+        path.CloseFigure()
+        old = g.SmoothingMode
+        g.SmoothingMode = self.D2.SmoothingMode.AntiAlias
+        b = D.SolidBrush(self.col("hover"))
+        g.FillPath(b, path)
+        b.Dispose()
+        path.Dispose()
+        g.SmoothingMode = old
+        return True
+
+    def _item(self, e):
+        self._item_back(e.Graphics, e.Item)
+
+    def _check(self, e):
+        # WinForms drew a blue box behind its tick: the row's ground again, then a plain tick
+        g, D = e.Graphics, self.D
+        self._item_back(g, e.Item)
+        r = e.ImageRectangle
+        k = min(r.Width, r.Height) / 16.0
+        cx, cy = r.Left + r.Width / 2.0, r.Top + r.Height / 2.0
+        from System import Array
+        pts = Array[D.PointF]([D.PointF(float(cx + dx * k), float(cy + dy * k))
+                               for dx, dy in ((-5.0, 0.5), (-1.5, 4.0), (5.5, -3.5))])
+        pen = D.Pen(self.col("text" if e.Item.Enabled else "off"), float(max(1.0, 1.3 * k)))
+        old = g.SmoothingMode
+        g.SmoothingMode = self.D2.SmoothingMode.AntiAlias
+        g.DrawLines(pen, pts)
+        g.SmoothingMode = old
+        pen.Dispose()
+
+    def _text(self, e):
+        # again in the menu's own colours: WinForms picks its greys from the classic system colours
+        g, item = e.Graphics, e.Item
+        hot = item.Selected and item.Enabled
+        self._fill(g, "hover" if hot else "bg", e.TextRectangle)
+        self.WF.TextRenderer.DrawText(g, e.Text, e.TextFont, e.TextRectangle,
+                                      self.col("text" if item.Enabled else "off"),
+                                      self.col("hover" if hot else "bg"), e.TextFormat)
+
+    def _separator(self, e):
+        g, w, h = e.Graphics, e.Item.Width, e.Item.Height
+        self._fill(g, "bg", self.D.Rectangle(0, 0, w, h))
+        p = self.D.Pen(self.col("line"))
+        g.DrawLine(p, 0, h // 2, w, h // 2)
+        p.Dispose()
+
+
+def windows_build():
+    try:
+        import sys
+        return sys.getwindowsversion().build
+    except Exception:
+        return 0
+
+
+def menu_preview(path, dark=None, hot=1):
+    """Check tool, not used by the app: draws the tray menu to a PNG at path without showing it
+    (dark: True / False, None = as Windows is set; hot: the row drawn as under the pointer).
+    The system's rounded corners don't show in it.  python -c "import winextras; winextras.menu_preview('m.png')" """
+    import clr
+    clr.AddReference("System.Windows.Forms")
+    clr.AddReference("System.Drawing")
+    import System.Drawing as D
+    import System.Windows.Forms as WF
+    from System.Drawing.Imaging import ImageFormat
+    menu = WF.ContextMenuStrip()
+    for text in ("Open ReDrawable", "Disable pen input", "Hybrid mode", None, "Enable pen input", "Exit"):
+        menu.Items.Add(WF.ToolStripSeparator() if text is None else WF.ToolStripMenuItem(text))
+    menu.Items[0].Font = D.Font(menu.Items[0].Font, D.FontStyle.Bold)
+    menu.Items[2].Checked = True
+    menu.Items[4].Enabled = False
+    style = MenuStyle(menu)
+    style.refresh(dark)
+    style.rounded = False
+    menu.Handle   # makes the window, unseen
+    size = menu.GetPreferredSize(D.Size.Empty)
+    menu.Size = size
+    menu.PerformLayout()
+    selected = None
+    if hot is not None:
+        try:
+            menu.Items[hot].Select()
+            selected = bool(menu.Items[hot].Selected)
+        except Exception as ex:
+            selected = repr(ex)
+    bmp = D.Bitmap(size.Width, size.Height)
+    menu.DrawToBitmap(bmp, D.Rectangle(0, 0, size.Width, size.Height))
+    bmp.Save(path, ImageFormat.Png)
+    return {"size": (size.Width, size.Height), "dark": style.dark, "scale": style.scale, "error": style.told,
+            "selected": selected, "rows": [it.Height for it in menu.Items]}
+
+
 # ------------------------------------------------------------------ tray icon
 
 class Tray:
@@ -163,6 +394,10 @@ class Tray:
                    item("Exit", later(self.on_exit))):
             if it is not None:
                 menu.Items.Add(it)
+        try:   # Windows' own look, dark or light as Windows is set; WinForms' default if this fails
+            self.menu_style = MenuStyle(menu)
+        except Exception as ex:
+            print("tray menu style:", repr(ex), flush=True)
         self.icon = WF.NotifyIcon()
         self.icon.ContextMenuStrip = menu
         self.icon.MouseClick += lambda s, e: self._guard(self.on_open)() if e.Button == WF.MouseButtons.Left else None
