@@ -486,13 +486,48 @@ Window {
     function modeTabHit(p) {
         return modeTabShown() && p.x >= fw - tabS && p.x < fw && p.y >= fh - tabS && p.y < fh
     }
-    function modeTouch(p) {  // a tap at p on the mode tab switches mode: true if it took it
+    function modeTouch(p) {  // the pen's tap at p on the mode tab switches mode: true if it took it
         if (!modeTabHit(p)) return false
+        modeSwitch()
+        return true
+    }
+    function modeSwitch() {
         imode = imode === "hybrid" ? "tablet" : "hybrid"
         act("imode " + imode)
         say(imode === "hybrid" ? "Hybrid" : "Tablet")
+    }
+    // A finger switches only with a deliberate tap (Ted, 2026-12-06: the arm rests on that corner and
+    // kept switching modes): a fingertip, not a palm; nothing else touching; the pen away; lifted on
+    // the tab within modeTapMs. Every touch-down goes through modeDown and every lift through modeUp.
+    readonly property int modeTapMs: 600
+    property var modeTap: null         // {id, t}: the finger that may be tapping the tab
+    property var modeElse: ({})        // pointId -> time: contacts down anywhere else
+    function modeElseCount() {
+        var n = 0, now = Date.now(), m = modeElse
+        for (var k in m) { if (now - m[k] < 60000) n++; else delete m[k] }   // (a lift that never came)
+        return n
+    }
+    function modeDown(id, p, size) {   // true if this touch is on the mode tab (whether or not it will count)
+        if (!modeTabHit(p)) {
+            var m = modeElse; m[id] = Date.now(); modeElse = m
+            modeTap = null             // a second contact: that was no lone tap
+            return false
+        }
+        var palm = palmSize > 0 && size > palmSize
+        var clean = !palm && modeElseCount() === 0 && modeTap === null && Date.now() - penSeen > 700
+        modeTap = clean ? {id: id, t: Date.now()} : null
+        if (!clean) { var e = modeElse; e[id] = Date.now(); modeElse = e }   // an arm on the tab blocks it like any other contact
         return true
     }
+    function modeUp(id, p) {
+        var m = modeElse
+        if (m[id] !== undefined) { delete m[id]; modeElse = m }
+        var t = modeTap
+        if (!t || t.id !== id) return
+        modeTap = null
+        if (Date.now() - t.t <= modeTapMs && modeTabHit(p)) modeSwitch()
+    }
+    function modeCancel() { modeTap = null; modeElse = ({}) }
 
     // the bottom corners in hybrid (Ted): media keys bottom left; the key-highlight toggle left of the mode tab
     readonly property var kbBar: ["volumeup", "volumedown", "volumemute", "playpause"]
@@ -1728,7 +1763,7 @@ Window {
                 for (var i = 0; i < pts.length; i++) {
                     var t = pts[i], p = Qt.point(t.x, t.y)
                     console.warn("LOG:touch " + Math.round(t.x) + "," + Math.round(t.y) + " size " + Math.round(win.touchSize(t)))
-                    if (win.modeTouch(p)) {  // the mode tab
+                    if (win.modeDown(t.pointId, p, win.touchSize(t))) {  // the mode tab: it switches when a clean tap lifts
                         var tbm = win.touchBtn; tbm[t.pointId] = -1; win.touchBtn = tbm
                         continue
                     }
@@ -1792,6 +1827,7 @@ Window {
                 win.gLastEv = Date.now()
                 for (var i = 0; i < pts.length; i++) {
                     var t = pts[i]
+                    win.modeUp(t.pointId, Qt.point(t.x, t.y))
                     if (win.palms[t.pointId]) {
                         var pl = win.palms; delete pl[t.pointId]; win.palms = pl
                         if (Object.keys(g).length === 0) changed = true
@@ -1819,7 +1855,7 @@ Window {
                 }
                 if (changed) { win.gPts = g; win.fingersChanged(); win.sendTouch() }
             }
-            onCanceled: (pts) => { win.drags = ({}); win.endGesture(); win.gPts = ({}); win.palms = ({}); win.fingersChanged(); win.sendTouch(); win.pressing = -1 }
+            onCanceled: (pts) => { win.modeCancel(); win.drags = ({}); win.endGesture(); win.gPts = ({}); win.palms = ({}); win.fingersChanged(); win.sendTouch(); win.pressing = -1 }
         }
 
         Repeater {  // 9 calibration crosshairs, reading order, 10% inset (matches the PDF sheet)
@@ -1933,13 +1969,19 @@ Window {
                 onPressed: (pts) => {
                     for (var i = 0; i < pts.length; i++) {
                         var t = pts[i], p = Qt.point(t.x, t.y)
-                        if (win.modeTouch(p)) { var x = win.kbTouch; x[t.pointId] = {}; win.kbTouch = x; continue }
+                        if (win.modeDown(t.pointId, p, win.touchSize(t))) { var x = win.kbTouch; x[t.pointId] = {}; win.kbTouch = x; continue }
                         win.kbPress(t.pointId, p, win.touchSize(t), false)
                     }
                 }
                 onUpdated: (pts) => { for (var i = 0; i < pts.length; i++) win.kbMove(pts[i].pointId, Qt.point(pts[i].x, pts[i].y)) }
-                onReleased: (pts) => { for (var i = 0; i < pts.length; i++) win.kbRelease(pts[i].pointId, Qt.point(pts[i].x, pts[i].y)) }
-                onCanceled: (pts) => { win.kbReset() }
+                onReleased: (pts) => {
+                    for (var i = 0; i < pts.length; i++) {
+                        var rp = Qt.point(pts[i].x, pts[i].y)
+                        win.kbRelease(pts[i].pointId, rp)      // first: its key state belongs to the screen it went down on
+                        win.modeUp(pts[i].pointId, rp)
+                    }
+                }
+                onCanceled: (pts) => { win.modeCancel(); win.kbReset() }
             }
         }
 
