@@ -625,8 +625,8 @@ function tag(ctx, text, x, y, col, right, bottom) {
 // kbLayout (tablet/companion/companion_qml.cpp; screen 2160x1620, keep the two in step).
 const Hybrid = {
   M: 20, ROW_H: 120, TAB: 84, PAD_BTN: 130,
-  TOP: ["esc", "f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "f11", "f12", "printscreen", "insert", "delete", "rotate"],
-  TOP_LABEL: { esc: "Esc", printscreen: "PrtSc", insert: "Ins", delete: "Del", rotate: "⟳" },
+  TOP: ["esc", "f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "f11", "f12", "printscreen", "insert", "delete"],
+  TOP_LABEL: { esc: "Esc", printscreen: "PrtSc", insert: "Ins", delete: "Del" },
   BAR: ["volumeup", "volumedown", "volumemute", "playpause"],
   BAR_LABEL: { volumeup: "V+", volumedown: "V−", volumemute: "M", playpause: "▶" },
   ROWS: [
@@ -671,6 +671,7 @@ const Hybrid = {
     out.push({ x: W - this.TAB, y: H - this.TAB, w: this.TAB, h: this.TAB, t: "⌨", n: "mode", k: "bar" });
     out.push({ x: W - 3 * this.TAB, y: H - this.TAB, w: this.TAB, h: this.TAB, t: S.cfg.swipe_type === false ? "~̸" : "~", n: "swipe", k: "bar" });
     out.push({ x: W - 4 * this.TAB, y: H - this.TAB, w: this.TAB, h: this.TAB, t: S.cfg.kb_ink ? "✎" : "✎̸", n: "ink", k: "bar" });
+    out.push({ x: W - 5 * this.TAB, y: H - this.TAB, w: this.TAB, h: this.TAB, t: "⟳", n: "rotate", k: "bar" });
     let pad;
     if (land) { const py = ky + 5 * rh + M, pw = Math.min(W * 0.5, 1100); pad = { x: (W - pw) / 2, y: py, w: pw, h: H - M - py }; }
     else pad = { x: this.TAB, y: M, w: W - this.TAB - M, h: rowY - 2 * M };

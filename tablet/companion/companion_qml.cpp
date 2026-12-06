@@ -468,7 +468,7 @@ Window {
     property string imode: "tablet"
     property int modeMono: -1
     readonly property bool imodeOn: mode === "ink" && imode === "hybrid"
-    // The rotate button (last in the top row) turns the keyboard / touchpad screens a quarter turn
+    // The rotate button (bottom row, left of the pen-strokes toggle) turns the keyboard / touchpad screens a quarter turn
     // against the tablet's own orientation, so they can be used upright while drawing is landscape
     // (or the other way round). imFrame is that turned frame; with no turn it is the view itself.
     property bool kbTurn: false
@@ -507,7 +507,22 @@ Window {
         for (var k in m) { if (now - m[k] < 60000) n++; else delete m[k] }   // (a lift that never came)
         return n
     }
+    // The rotate button asks for the same lone, short fingertip tap: turning the screen under a resting
+    // arm would be worse than a wrong mode. rotTap = {id, t} while such a tap is on it.
+    property var rotTap: null
+    function rotDown(id) {             // from kbPress, after modeDown noted this contact in modeElse
+        var others = 0, now = Date.now(), m = modeElse
+        for (var k in m) if (String(k) !== String(id) && now - m[k] < 60000) others++
+        rotTap = others === 0 && now - penSeen > 700 ? {id: id, t: now} : null
+    }
+    function rotUp(id) {               // true: that was a clean tap, turn the screen
+        var t = rotTap
+        if (!t || t.id !== id) return false
+        rotTap = null
+        return Date.now() - t.t <= modeTapMs
+    }
     function modeDown(id, p, size) {   // true if this touch is on the mode tab (whether or not it will count)
+        if (rotTap && rotTap.id !== id) rotTap = null   // a second contact: no lone tap on rotate either
         if (!modeTabHit(p)) {
             var m = modeElse; m[id] = Date.now(); modeElse = m
             modeTap = null             // a second contact: that was no lone tap
@@ -527,7 +542,7 @@ Window {
         modeTap = null
         if (Date.now() - t.t <= modeTapMs && modeTabHit(p)) modeSwitch()
     }
-    function modeCancel() { modeTap = null; modeElse = ({}) }
+    function modeCancel() { modeTap = null; modeElse = ({}); rotTap = null }
 
     // the bottom corners in hybrid (Ted): media keys bottom left; the key-highlight toggle left of the mode tab
     readonly property var kbBar: ["volumeup", "volumedown", "volumemute", "playpause"]
@@ -545,6 +560,7 @@ Window {
         if (p.x >= fw - 2 * tabS && p.x < fw - tabS) return "hilite"
         if (p.x >= fw - 3 * tabS && p.x < fw - 2 * tabS) return "swipe"
         if (p.x >= fw - 4 * tabS && p.x < fw - 3 * tabS) return "ink"
+        if (p.x >= fw - 5 * tabS && p.x < fw - 4 * tabS) return "rotate"
         return ""
     }
     function kbMediaY() {  // top of the media column: landscape down to the bottom edge, upright down to the pad's foot
@@ -556,10 +572,11 @@ Window {
         kbDown = m
     }
 
-    // the top row (Ted): F1-F12, Print Screen, Insert, Delete, then the rotate button
+    // the top row (Ted): Esc, F1-F12, Print Screen, Insert, Delete. The rotate button was its last
+    // key until 2026-12-06: it is a setting of the screen, so it sits with the bottom row's toggles now.
     readonly property var kbTop: ["esc", "f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "f11", "f12",
-                                  "printscreen", "insert", "delete", "rotate"]
-    readonly property var kbTopLabel: ({esc: "Esc", printscreen: "PrtSc", insert: "Ins", "delete": "Del", rotate: ""})
+                                  "printscreen", "insert", "delete"]
+    readonly property var kbTopLabel: ({esc: "Esc", printscreen: "PrtSc", insert: "Ins", "delete": "Del"})
     // swipe typing: after a swiped word the top row shows the suggestions (the typed one first, black);
     // a tap on another replaces the word. Any key, or 5 s, brings the F-keys back.
     property var swipeCands: []
@@ -726,6 +743,7 @@ Window {
         var b = kbBarAt(p)
         if (b !== "") {
             t[id] = {bar: b}; kbTouch = t
+            if (b === "rotate") rotDown(id)
             if (b === "volumeup" || b === "volumedown") {  // volume: a step now, then more while held (Ted)
                 act("keytap " + b); kbRepeatKey = -1; kbRepeatBar = b; kbRepeatTimer.interval = 400; kbRepeatTimer.restart()
             }
@@ -735,7 +753,6 @@ Window {
         if (r >= 0) {
             if (swipeCands.length) { t[id] = {cand: r}; kbTouch = t; return }   // a suggestion: picked on lift
             var rn = kbTop[r]
-            if (rn === "rotate") { kbReset(); kbTurn = !kbTurn; act("kbturn " + (kbTurn ? 1 : 0)); return }
             t[id] = {top: rn, r: r}; kbTouch = t   // types when the finger lifts, like the other keys
             kbDownAdd("t" + r, 1)
             return
@@ -778,6 +795,10 @@ Window {
         if (g.bar !== undefined) {
             if (kbRepeatBar === g.bar) { kbRepeatTimer.stop(); kbRepeatBar = "" }
             if (g.bar === "volumeup" || g.bar === "volumedown") return   // already stepped while down
+            if (g.bar === "rotate") {
+                if (rotUp(id) && kbBarAt(p) === "rotate") { kbReset(); kbTurn = !kbTurn; act("kbturn " + (kbTurn ? 1 : 0)) }
+                return
+            }
             if (kbBarAt(p) === g.bar) {
                 if (g.bar === "hilite") { kbHi = !kbHi; act("kbhl " + (kbHi ? 1 : 0)); say(kbHi ? "Key highlight on" : "Key highlight off") }
                 else if (g.bar === "swipe") { kbSwipe = !kbSwipe; act("kbswipe " + (kbSwipe ? 1 : 0)); say(kbSwipe ? "Swipe typing on" : "Swipe typing off") }
@@ -898,10 +919,10 @@ Window {
         else { c.rect(-24, -14, 48, 28); for (var i = 0; i < 4; i++) { c.moveTo(-16 + i * 10, -6); c.lineTo(-12 + i * 10, -6) } c.moveTo(-12, 4); c.lineTo(12, 4) }
         c.stroke(); c.restore()
     }
-    function drawRotateIcon(c, cx, cy, size) {  // Ted's rotate icon (24 x 24 viewBox), drawn as arcs and lines
+    function drawRotateIcon(c, cx, cy, size, lw) {  // Ted's rotate icon (24 x 24 viewBox), drawn as arcs and lines
         var k = size / 24
         c.reset(); c.strokeStyle = "black"; c.lineCap = "round"; c.lineJoin = "round"
-        c.save(); c.translate(cx - 12 * k, cy - 12 * k); c.scale(k, k); c.lineWidth = 2.6 / k
+        c.save(); c.translate(cx - 12 * k, cy - 12 * k); c.scale(k, k); c.lineWidth = (lw || 2.6) / k
         var ox = 11.966, oy = 12.05, r = 7.05
         c.beginPath(); c.moveTo(22, 12); c.lineTo(19, 15); c.lineTo(16, 12); c.stroke()             // arrow heads
         c.beginPath(); c.moveTo(2, 12); c.lineTo(5, 9); c.lineTo(8, 12); c.stroke()
@@ -1897,12 +1918,11 @@ Window {
                 model: win.imodeOn ? win.kbRow() : []
                 Rectangle {
                     property real cw: (win.fw - 2 * win.kbM) / Math.max(1, win.kbRow().length)
-                    property bool rot: !cand && modelData === "rotate"
                     property bool cand: win.swipeCands.length > 0
-                    property bool on: cand ? index === 0 : win.kbHi && !rot && !!win.kbDown["t" + index]
+                    property bool on: cand ? index === 0 : win.kbHi && !!win.kbDown["t" + index]
                     x: win.kbM + index * cw + 5; y: win.kb.rowY + 5; width: cw - 10; height: win.kbRowH - 10; radius: 14
                     color: on ? "black" : "white"; border.color: "black"; border.width: 3; antialiasing: false
-                    Text { visible: !parent.rot; anchors.centerIn: parent; width: parent.width - 12; horizontalAlignment: Text.AlignHCenter
+                    Text { anchors.centerIn: parent; width: parent.width - 12; horizontalAlignment: Text.AlignHCenter
                            elide: Text.ElideRight; text: parent.cand ? modelData : win.kbTopText(modelData); color: parent.on ? "white" : "black"
                            // a title takes up to three lines, smaller the more text there is
                            wrapMode: parent.cand ? Text.NoWrap : Text.Wrap; maximumLineCount: parent.cand ? 1 : 3
@@ -1911,10 +1931,6 @@ Window {
                            function refit() { fs = win.fitSize(text, width, parent.height - 8, parent.cw < 100 ? 25 : parent.cw < 120 ? 28 : 34, 15, false) }
                            onTextChanged: refit(); onWidthChanged: refit(); Component.onCompleted: refit()
                            font.pixelSize: parent.cand ? 44 : fs }
-                    Canvas {  // rotate
-                        visible: parent.rot; anchors.fill: parent
-                        onPaint: win.drawRotateIcon(getContext("2d"), width / 2, height / 2, 64)
-                    }
                 }
             }
             Repeater {  // the keys
@@ -1987,15 +2003,19 @@ Window {
 
         // ------------------------------------------------ hybrid's bottom corners: media keys, key-highlight toggle
         Repeater {
-            model: win.imodeOn ? win.kbBar.concat(["hilite", "swipe", "ink"]) : []
+            model: win.imodeOn ? win.kbBar.concat(["hilite", "swipe", "ink", "rotate"]) : []
             Canvas {
                 property string n: modelData
                 property bool hi: n === "swipe" ? win.kbSwipe : n === "ink" ? win.kbInk : win.kbHi
                 onHiChanged: requestPaint()
-                x: n === "hilite" ? win.fw - 2 * win.tabS : n === "swipe" ? win.fw - 3 * win.tabS : n === "ink" ? win.fw - 4 * win.tabS : 0
+                x: n === "hilite" ? win.fw - 2 * win.tabS : n === "swipe" ? win.fw - 3 * win.tabS : n === "ink" ? win.fw - 4 * win.tabS
+                   : n === "rotate" ? win.fw - 5 * win.tabS : 0
                 y: index < win.kbBar.length ? win.kbMediaY() + index * win.tabS : win.fh - win.tabS
                 width: win.tabS; height: win.tabS
-                onPaint: win.drawBarIcon(getContext("2d"), n, width / 2, height / 2, hi)
+                onPaint: {
+                    if (n === "rotate") win.drawRotateIcon(getContext("2d"), width / 2, height / 2, 50, 2.4)
+                    else win.drawBarIcon(getContext("2d"), n, width / 2, height / 2, hi)
+                }
             }
         }
 
