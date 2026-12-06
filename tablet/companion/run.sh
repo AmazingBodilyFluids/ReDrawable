@@ -10,15 +10,20 @@ LOG="$DIR/last.log"
 if ! mkdir "$LOCK" 2>/dev/null; then
     OLD=$(cat "$LOCK/pid" 2>/dev/null)
     if [ -n "$OLD" ] && kill -0 "$OLD" 2>/dev/null; then
+        # "ending": the old session is already in restore(), handing the screen back (the cable
+        # went into a Wi-Fi session, or Connect came right after Disconnect). Wait for it.
         # "quiet" is set by the app once its PC has been silent for a minute on Wi-Fi (asleep,
         # crashed, out of range). Such a session is ended here and this one waits for its
         # restore(), so it starts exactly as it would after an ordinary disconnect.
-        if [ ! -e "$LOCK/quiet" ]; then
+        if [ -e "$LOCK/ending" ]; then
+            echo "companion: waiting for the last session to hand the screen back (pid $OLD)"
+        elif [ -e "$LOCK/quiet" ]; then
+            echo "companion: ending a session whose PC went quiet (pid $OLD)"
+            kill -TERM "$OLD" 2>/dev/null
+        else
             echo "companion: already running (pid $OLD), not starting another"
             exit 3
         fi
-        echo "companion: ending a session whose PC went quiet (pid $OLD)"
-        kill -TERM "$OLD" 2>/dev/null
         n=0
         while [ -d "$LOCK" ] && [ "$n" -lt 20 ]; do sleep 1; n=$((n + 1)); done
         if [ -d "$LOCK" ]; then
@@ -39,6 +44,7 @@ cat "$FL/brightness" > "$LOCK/light" 2>/dev/null
 cat "$FL/bl_power" > "$LOCK/bl_power" 2>/dev/null
 restore() {
     trap - EXIT INT TERM HUP
+    : > "$LOCK/ending" 2>/dev/null   # a session that starts now waits for this one instead of giving up
     # $APP is the tee at the end of the pipe, so stop the app itself by name too.
     [ -n "$APP" ] && { pkill -x rmpp-companion 2>/dev/null || killall rmpp-companion 2>/dev/null; wait "$APP" 2>/dev/null; }
     # The lock guarantees no other session owns the screen, so always leave xochitl running.

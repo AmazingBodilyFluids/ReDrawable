@@ -1160,6 +1160,58 @@ class WiFi(unittest.TestCase):
         e.cable_watch("10.11.99.1")
         self.assertEqual((said, e.cable_seen), ([], None))
 
+    def screen_rig(self, since_stop, refusals=0):
+        """An engine with a session `w` and a tablet screen that ended `since_stop` seconds ago and
+        answers "not starting another" the first `refusals` times."""
+        e = self.engine(via="usb", connected=True)
+        w = types.SimpleNamespace(tab=object(), stop_flag=threading.Event(), connected=True, is_alive=lambda: True)
+        e.worker = w
+        log = []
+        c = types.SimpleNamespace(started_at=time.time() - since_stop, running=False, refused=False)
+        def start(tab):
+            log.append("start")
+            c.started_at = time.time()
+            c.refused = len([x for x in log if x == "start"]) <= refusals
+            c.running = not c.refused
+        c.start = start
+        e.companion = c
+        def wait(t):                                # time passes without the test waiting
+            log.append(round(t, 1))
+            c.started_at -= t
+        return e, w, c, log, wait
+
+    def test_the_screen_starts_after_the_hand_over_instead_of_never(self):
+        # Ted, 2026-12-06: the cable went into a Wi-Fi session; the cable session connected two
+        # seconds after the Wi-Fi screen was closed, inside the 4 s hand-over, and its one request
+        # for the tablet screen was dropped: "Connected" on the PC, notebooks on the tablet.
+        e, w, c, log, wait = self.screen_rig(since_stop=1.5)
+        e.screen_up(w, wait=wait)
+        self.assertEqual(log[0], 2.6)               # waits out the rest of the 4 s
+        self.assertEqual(log[1], "start")
+        self.assertTrue(c.running)
+        e, w, c, log, wait = self.screen_rig(since_stop=3600)
+        e.screen_up(w, wait=wait)
+        self.assertEqual(log[0], "start")           # an ordinary connection starts at once
+
+    def test_a_refused_screen_is_asked_again(self):
+        e, w, c, log, wait = self.screen_rig(since_stop=3600, refusals=1)
+        e.screen_up(w, wait=wait)
+        self.assertEqual(log.count("start"), 2)
+        self.assertTrue(c.running)
+        e, w, c, log, wait = self.screen_rig(since_stop=3600, refusals=9)
+        e.screen_up(w, wait=wait)
+        self.assertEqual(log.count("start"), 3)     # and not for ever
+
+    def test_no_screen_for_a_session_that_is_gone(self):
+        e, w, c, log, wait = self.screen_rig(since_stop=1.0)
+        e.worker = None                             # Disconnect during the wait
+        e.screen_up(w, wait=wait)
+        self.assertNotIn("start", log)
+        e, w, c, log, wait = self.screen_rig(since_stop=1.0)
+        c.running = True                            # already up (two requests at once)
+        e.screen_up(w, wait=wait)
+        self.assertNotIn("start", log)
+
     def test_wifi_button_gives_up_with_a_message(self):
         e = self.engine(via="", connected=False, wifi=True, wifi_host="192.168.0.100", host_key="", onboarded=True)
         e.worker = None

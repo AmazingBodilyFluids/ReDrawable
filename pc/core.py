@@ -705,6 +705,7 @@ class Companion:
         self.sticker_sent = {}  # side -> (version, path) of its sticker on the tablet
         self.log = collections.deque(maxlen=300)
         self.started_at = 0
+        self.refused = False    # run.sh found the last session still holding the screen
 
     def trace_remote(self, path, tid="x"):
         """Copy the tracing image to the tablet (once per file version); its path there, or ""."""
@@ -758,6 +759,7 @@ class Companion:
         if self.running or time.time() - self.started_at < 4:
             return  # one hand-over at a time: overlapping sessions fight over the panel
         self.started_at = time.time()
+        self.refused = False
         self.tab, self.trace_sent, self.mask_sent, self.thumb_sent, self.tthumb_sent = tab, {}, {}, {}, {}
         self.sticker_sent = {}
         src = os.path.join(rt.HERE, "..", "tablet", "companion")
@@ -815,6 +817,8 @@ class Companion:
             self.behind_at, self.behind_n = now, 0
         self.log.append(line)
         print("tablet screen:", line, flush=True)
+        if "not starting another" in line:
+            self.refused = True
         if "first frame drawn" in line:
             self.engine.refresh_mapper()  # the side panel now takes part of the tablet
             self.engine.sync_companion()
@@ -2593,11 +2597,36 @@ class Engine:
         if self.cfg["auto_output"]:
             self.output_on = True
         if self.worker:  # the tablet screen is part of the app, not an option
+            self.start_screen(self.worker)
+        self.changed()
+
+    HANDOVER = 4.0  # seconds between one tablet screen session ending and the next starting
+
+    def start_screen(self, w):
+        threading.Thread(target=self.screen_up, args=(w,), daemon=True).start()
+
+    def screen_up(self, w, wait=time.sleep):
+        """Start the tablet screen for session `w`. A session that begins right after another ended
+        (the cable going into a Wi-Fi session, a quick Disconnect and Connect) waits out the
+        hand-over instead of going without a screen: Companion.start refuses inside that gap, and
+        it used to be asked once only, so the app said Connected while the tablet showed its
+        notebooks (Ted, 2026-12-06). If the tablet says the old session still holds the screen,
+        it is asked again."""
+        for attempt in range(3):
+            gap = self.HANDOVER - (time.time() - self.companion.started_at)
+            if gap > 0:
+                wait(gap + 0.1)
+            if self.worker is not w or w.stop_flag.is_set() or not w.tab or self.companion.running:
+                return
             try:
-                self.companion.start(self.worker.tab)
+                self.companion.start(w.tab)
             except Exception as ex:
                 self.set_status("connected", f"Connected, but the tablet screen didn't start: {ex}")
-        self.changed()
+                return
+            wait(3.0)  # run.sh answers a refusal within a second
+            if not self.companion.refused:
+                return
+            print(f"tablet screen: the last session still held the screen, asking again ({attempt + 1})", flush=True)
 
     # ------------------------------------------------------------------ Wi-Fi
 
@@ -2772,7 +2801,7 @@ class Engine:
         """Bring the tablet screen back after it was closed on the tablet (power button) or
         didn't start; it always starts by itself on connecting."""
         if self.worker and self.worker.tab:
-            self.companion.start(self.worker.tab)
+            self.start_screen(self.worker)
         self.changed()
 
     # ------------------------------------------------------------------ front light
