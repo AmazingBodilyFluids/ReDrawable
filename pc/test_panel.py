@@ -1433,6 +1433,122 @@ class TouchPadMode(unittest.TestCase):
             got = [x if isinstance(x, str) else x[0] for x in e.sent if isinstance(x, str) or not x[1]]
             self.assertEqual(got[:len(want)], want, g)
 
+    # ---- two fingers drag the canvas (Ted, 2026-12-06: Tablet mode's two-finger drag, on the pad)
+    def pan_pad(self):
+        p, out = self.pad()
+        p.pan = True
+        got = []
+        p.gesture = got.append
+        return p, out, got
+
+    def test_two_fingers_drag_the_canvas_instead_of_scrolling(self):
+        p, out, got = self.pan_pad()
+        p.update({"a": (100, 100), "b": (200, 100)})
+        p.update({"a": (130, 100), "b": (230, 100)})     # 30 px together: the drag starts here
+        p.update({"a": (150, 140), "b": (250, 140)})
+        p.update({"a": (140, 180), "b": (240, 180)})
+        p.update({})
+        self.assertEqual(got, ["pan begin", "pan 20 40", "pan 10 80", "pan end"])
+        self.assertEqual(out.ev, [])                     # no wheel, no click, no cursor move
+
+    def test_canvas_drag_follows_the_pad_speed(self):
+        p, out, got = self.pan_pad()
+        p.speed = 2.0
+        p.update({"a": (100, 100), "b": (200, 100)})
+        p.update({"a": (130, 100), "b": (230, 100)})
+        p.update({"a": (140, 105), "b": (240, 105)})
+        self.assertEqual(got, ["pan begin", "pan 20 10"])
+
+    def test_canvas_drag_ends_when_a_finger_lifts_or_a_third_lands(self):
+        p, out, got = self.pan_pad()
+        p.update({"a": (100, 100), "b": (200, 100)})
+        p.update({"a": (130, 100), "b": (230, 100)})
+        p.update({"a": (160, 100)})                      # one finger left: over, and no cursor move
+        p.update({"a": (260, 100)})
+        p.update({"a": (260, 100), "b": (300, 100)})     # the second comes back: this touch is spent
+        p.update({"a": (360, 100), "b": (400, 100)})
+        p.update({})
+        self.assertEqual(got, ["pan begin", "pan end"])
+        self.assertEqual(out.ev, [])
+        p.update({"a": (100, 100), "b": (200, 100)})
+        p.update({"a": (130, 100), "b": (230, 100)})
+        p.update({"a": (130, 100), "b": (230, 100), "c": (300, 100)})
+        self.assertEqual(got[2:], ["pan begin", "pan end"])
+
+    def test_canvas_drag_ends_when_the_pen_comes_near(self):
+        p, out, got = self.pan_pad()
+        p.update({"a": (100, 100), "b": (200, 100)})
+        p.update({"a": (130, 100), "b": (230, 100)})
+        p.mute()
+        self.assertEqual(got, ["pan begin", "pan end"])
+        self.assertEqual(out.ev, [])
+
+    def test_pinch_still_zooms_and_tap_still_right_clicks_with_canvas_drag_on(self):
+        p, out, got = self.pan_pad()
+        p.update({"a": (100, 100), "b": (200, 100)})
+        p.update({"a": (100, 100), "b": (270, 100)})     # one finger rests, one goes out 70: centre 35
+        p.update({"a": (100, 100), "b": (330, 100)})
+        p.update({})
+        self.assertEqual(got, ["zoomin", "zoomin"])        # the spread grew 130: two steps, no drag
+        p.update({"a": (100, 100), "b": (200, 100)})
+        self.t[0] = 0.1
+        p.update({})
+        self.assertEqual(out.ev, [("right", True), ("right", False)])
+
+    def test_no_canvas_drag_while_a_button_area_is_held(self):
+        # Space + drag would press and let go of the button the area is holding
+        p, out, got = self.pan_pad()
+        p.hold("left", True)
+        p.update({"a": (100, 100), "b": (200, 100)})
+        p.update({"a": (100, 200), "b": (200, 200)})
+        self.assertEqual(got, [])
+        self.assertEqual(out.ev, [("left", True), ("wheel", 2)])
+
+    def test_canvas_drag_reaches_the_app_as_space_and_a_mouse_drag(self):
+        e = bare_engine({"input_mode": "hybrid", "pad_scroll": "pan"})
+        e.pad_gesture("pan begin")
+        e.pad_gesture("pan 20 40")
+        M = keys.Mouse
+        self.assertEqual(e.sent, [(0x20, False)])                      # Space down
+        self.assertEqual(e.moves[0], (M.LDOWN, 0, 0))
+        want = e.mouse._abs(520, 440)                                  # 1:1 from the cursor at (500, 400)
+        self.assertEqual(e.moves[1], (M.MOVE | M.ABSOLUTE | M.VIRTUALDESK, *want))
+        e.pad_gesture("pan end")
+        self.assertEqual(e.moves[-1], (M.LUP, 0, 0))
+        self.assertEqual(e.sent[-1], (0x20, True))
+
+    def test_canvas_drag_from_the_pad_through_the_engine(self):
+        import touchpad
+        e = bare_engine({"input_mode": "hybrid", "pad_scroll": "pan", "touchpad_speed": 1.0})
+        e.touchpad = touchpad.TouchPad(FakePointer())
+        e.mapper = types.SimpleNamespace(frac_to_screen_f=lambda p, q: (p * 1000, q * 1000))
+        e.on_touchpad(True, [("1", 0.10, 0.5), ("2", 0.20, 0.5)])
+        e.on_touchpad(True, [("1", 0.13, 0.5), ("2", 0.23, 0.5)])
+        e.on_touchpad(True, [("1", 0.15, 0.6), ("2", 0.25, 0.6)])
+        M = keys.Mouse
+        self.assertEqual(e.moves, [(M.LDOWN, 0, 0), (M.MOVE | M.ABSOLUTE | M.VIRTUALDESK, *e.mouse._abs(520, 500))])
+        e.on_touchpad(False, [])                                       # the pen came near
+        self.assertEqual(e.moves[-1], (M.LUP, 0, 0))
+        self.assertEqual(e.sent, [(0x20, False), (0x20, True)])
+        self.assertEqual(e.touchpad.out.ev, [])
+        e.cfg["pad_scroll"] = "down"                                   # back to scrolling: the wheel again
+        e.on_touchpad(True, [("1", 0.10, 0.5), ("2", 0.20, 0.5)])
+        e.on_touchpad(True, [("1", 0.10, 0.6), ("2", 0.20, 0.6)])
+        self.assertEqual(e.touchpad.out.ev, [("wheel", -2)])
+        self.assertEqual(len(e.moves), 3)
+
+    def test_two_finger_setting_takes_scroll_or_canvas_drag(self):
+        e = bare_engine({"input_mode": "hybrid"})
+        e.save = lambda: None
+        e.lock = threading.RLock()
+        e.sync_settings = lambda *a, **k: None
+        for val, want in (("pan", "pan"), ("up", "up"), ("sideways", "down")):
+            try:
+                core.Engine.set(e, "pad_scroll", val)
+            except (AttributeError, KeyError, TypeError):
+                pass   # what set() does after storing the value needs more of an engine than this
+            self.assertEqual(e.cfg["pad_scroll"], want)
+
     def test_scroll_direction_flips(self):  # Panel & gestures > Hybrid > Scrolling: swipe up scrolls down
         p, out = self.pad()
         p.flip = True

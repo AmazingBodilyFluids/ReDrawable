@@ -3,6 +3,9 @@
 One finger moves the cursor (relative, like a touchpad, not to where the finger is). A quick tap
 clicks, a two-finger tap right-clicks, two fingers dragging up or down scroll. Tap, then touch
 again and drag within a moment: the left button stays down for the drag (select, move windows).
+Two fingers can drag the canvas instead of scrolling (pan; Ted, 2026-12-06: like Tablet mode's
+two-finger drag): gesture("pan begin"), "pan <x> <y>" (the centre's travel since the begin, in
+screen pixels, times the pad's speed) and "pan end", which the app turns into Space + drag.
 Gestures (Ted, hybrid): two fingers pinching zoom; three fingers sideways undo / redo one step at
 a time, like Tablet mode's swipe; four fingers swipe once: up Task view, down desktop, sideways
 switch app. They go out through gesture(name), which the app maps to keys.
@@ -20,6 +23,7 @@ TAP_SLOP = 14         # screen pixels a tap may wander
 DRAG_GAP_MS = 300     # touch again this soon after a tap and drag: the button stays down
 SCROLL_PX = 40        # screen pixels of two-finger travel per wheel notch
 PINCH_PX = 60         # change in the two fingers' spread per zoom step
+PAN_START = 20        # screen pixels the two fingers' centre goes before the canvas drag starts
 STEP_PX = 120         # three-finger sideways travel per undo / redo
 SWIPE4_PX = 150       # four-finger travel for its one swipe
 
@@ -35,6 +39,7 @@ class TouchPad:
         self.flip = False     # True: swipe up scrolls down (Windows' way); False: swipe up scrolls up
         self.gesture = lambda name: None   # "zoomin" "zoomout" "undo" "redo" "swipe3|swipe4 up|down|left|right"
         self.steps3 = True    # three fingers sideways: undo / redo steps (False: one swipe, like four)
+        self.pan = False      # True: two fingers drag the canvas instead of scrolling
 
     def reset(self):
         self.prev = {}        # id -> (x, y) last update
@@ -46,6 +51,9 @@ class TouchPad:
         self.spread0 = None   # two fingers: their first distance apart; None once scrolling won
         self.zoomed = 0       # zoom steps sent this touch
         self.scrolled = False
+        self.panning = False  # two fingers are dragging the canvas ("pan begin" went out)
+        self.pc = [0.0, 0.0]  # two fingers: their centre's travel since the second came down
+        self.pan_sent = None
         self.g = [0.0, 0.0]   # three / four fingers: centre travel since that many came down
         self.gn = 0
         self.steps = 0        # undo (-) / redo (+) steps sent this touch
@@ -68,8 +76,10 @@ class TouchPad:
         if n == 2:
             (a, b) = [contacts[c] for c in sorted(contacts)]
             spread = ((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2) ** 0.5
-            if self.spread0 is None and not self.scrolled and not self.zoomed:
+            if self.spread0 is None and not self.scrolled and not self.zoomed and not self.panning:
                 self.spread0 = spread   # the second finger just came down
+        if self.panning and (n != 2 or not self.pan or self.held):
+            self._pan_end()             # a finger lifted or a third came down: the drag is over
         same = [cid for cid in contacts if cid in self.prev]
         if same:
             dx = sum(contacts[c][0] - self.prev[c][0] for c in same) / len(same)
@@ -81,6 +91,23 @@ class TouchPad:
                     self.out.button("left", True)
                 self._move(dx, dy)
             elif n == 2 and self.max_n == 2:
+                drag = self.pan and not self.held   # a held button area: Space + drag would fight it
+                if drag and not self.zoomed:
+                    self.pc[0] += dx
+                    self.pc[1] += dy
+                    went = (self.pc[0] ** 2 + self.pc[1] ** 2) ** 0.5
+                    # the centre also moves when one finger pinches against a resting one, by half
+                    # the change in spread: a drag is the centre going further than the spread changes
+                    if (not self.panning and not self.scrolled and went > PAN_START
+                            and (self.spread0 is None or went >= abs(spread - self.spread0))):
+                        self.panning, self.spread0 = True, None
+                        self.pc, self.pan_sent = [0.0, 0.0], (0, 0)
+                        self.gesture("pan begin")
+                    elif self.panning:
+                        to = (int(round(self.pc[0] * self.speed)), int(round(self.pc[1] * self.speed)))
+                        if to != self.pan_sent:
+                            self.pan_sent = to
+                            self.gesture("pan %d %d" % to)
                 if self.spread0 is not None and not self.zoomed and abs(self.scroll) > SCROLL_PX / 2:
                     self.spread0, self.scrolled = None, True   # scrolling: the spread no longer matters
                 if self.spread0 is not None:
@@ -91,7 +118,7 @@ class TouchPad:
                         while self.zoomed > k:
                             self.gesture("zoomout"); self.zoomed -= 1
                         self.travel += TAP_SLOP + 1   # not a tap
-                if not self.zoomed:
+                if not self.zoomed and not drag:
                     self.scroll += dy
                     notches = int(self.scroll / SCROLL_PX)
                     if notches:
@@ -138,6 +165,12 @@ class TouchPad:
             self.out.button(name, False)
         self.held.clear()
 
+    def _pan_end(self):
+        if self.panning:
+            self.panning = False
+            self.scrolled = True    # no zoom, scroll or second drag from what is left of this touch
+            self.gesture("pan end")
+
     def _move(self, dx, dy):
         self.frac[0] += dx * self.speed
         self.frac[1] += dy * self.speed
@@ -148,6 +181,7 @@ class TouchPad:
             self.out.move(ix, iy)
 
     def _lift(self, now, muted):
+        self._pan_end()
         if self.t0 is not None:
             quick = (now - self.t0) * 1000 <= TAP_MS and self.travel <= TAP_SLOP
             if self.dragging:

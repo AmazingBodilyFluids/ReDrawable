@@ -69,7 +69,8 @@ DEFAULTS = {
     "touchpad_speed": 1.0,
     "input_mode": "tablet",        # the tablet's mode tab: tablet (pen tablet) | hybrid (keyboard + touchpad, pen everywhere)
     "kb_turn": False,              # the hybrid screen turned a quarter against the tablet screen (upright)
-    "pad_scroll": "up" if sys.platform.startswith("linux") else "down",  # hybrid / touchpad: swipe up scrolls up | down
+    # hybrid / touchpad, two fingers: swipe up scrolls up | down, or pan = they drag the canvas
+    "pad_scroll": "up" if sys.platform.startswith("linux") else "down",
     "kb_highlight": False,
     "kb_ink": False,               # Hybrid: the tablet shows the pen's strokes (the toggle next to swipe typing)
     "swipe_type": True,            # hybrid keyboard: a finger sliding across the letters types a word
@@ -1260,8 +1261,11 @@ class Engine:
                 val = max(0.2, min(3.0, float(val)))
             if key == "pad_gestures" and val not in ("mixed", "drawing", "windows"):
                 val = "mixed"
-            if key == "pad_scroll" and val not in ("up", "down"):
-                val = "down"
+            if key == "pad_scroll":
+                if val not in ("up", "down", "pan"):
+                    val = "down"
+                if self.touchpad:
+                    self.touchpad.mute()   # a drag under way ends with the setting that began it
             if key == "panel" and val not in PANEL_SIDES:
                 val = "left"
             if key in ("mask_side", "trace_side") and val not in ("left", "right"):
@@ -2010,9 +2014,10 @@ class Engine:
         if name == "imode" and arg in INPUT_MODES:  # the tablet's mode tab
             self.set("input_mode", arg)
         elif name == "kbturn":  # the rotate button on the keyboard / touchpad screens
-            self.keys.release_all()
             if self.touchpad:
+                self.touchpad.mute()
                 self.touchpad.release_holds()
+            self.keys.release_all()
             with self.lock:
                 self.cfg["kb_turn"] = arg == "1"
                 self.save()
@@ -2144,8 +2149,9 @@ class Engine:
         self.last_action = {"action": a, "at": time.time()}
         self.changed()
 
-    def pan(self, args):
-        """Two-finger drag on the tablet: hold Space and drag with the mouse, like the hand tool."""
+    def pan(self, args, scale=None):
+        """Two-finger drag on the tablet: hold Space and drag with the mouse, like the hand tool.
+        scale: screen pixels per unit of the offsets (the touchpad's are screen pixels already)."""
         if not args:
             return
         if args[0] == "begin":
@@ -2165,7 +2171,7 @@ class Engine:
                 dx, dy = float(args[0]), float(args[1])
             except ValueError:
                 return
-            sx, sy = self.pan_scale()
+            sx, sy = scale or self.pan_scale()
             self.mouse.move(int(round(dx * sx)), int(round(dy * sy)))
 
     ROT_RADIUS = 300  # most screen pixels from the window centre to where the rotate drag runs
@@ -2661,6 +2667,8 @@ class Engine:
 
     def on_disconnected(self, worker):
         self.companion.chan = None
+        if self.touchpad:
+            self.touchpad.mute()  # the pad's own canvas drag ends here too
         self.mouse.end()
         self.keys.release_all()  # never leave Ctrl/Alt/Shift/Space (or a pan drag) held down
         if self.touchpad:
@@ -3077,7 +3085,11 @@ class Engine:
     def pad_gesture(self, name):
         """A touchpad gesture (touchpad.TouchPad), by Panel & gestures > Hybrid > Gestures:
         mixed = 3 fingers undo / redo, 4 Windows' swipes; drawing = no Windows swipes;
-        windows = 3 fingers Windows' swipes, 4 fingers sideways switch desktops. Pinch zooms in all."""
+        windows = 3 fingers Windows' swipes, 4 fingers sideways switch desktops. Pinch zooms in all.
+        "pan ..." = two fingers dragging the canvas (Hybrid > Two fingers > Drag canvas)."""
+        if name.startswith("pan"):
+            self.pan(name.split()[1:], scale=(1.0, 1.0))
+            return
         if name.startswith("swipe"):
             n, d = name[5], name.split()[1]
             g = self.cfg.get("pad_gestures", "mixed")
@@ -3109,6 +3121,7 @@ class Engine:
             return
         self.touchpad.speed = float(self.cfg.get("touchpad_speed", 1.0))
         self.touchpad.flip = self.cfg.get("pad_scroll") == "down"
+        self.touchpad.pan = self.cfg.get("pad_scroll") == "pan"
         self.touchpad.gesture = self.pad_gesture
         self.touchpad.steps3 = self.cfg.get("pad_gestures") != "windows"
         if not live:
