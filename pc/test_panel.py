@@ -669,7 +669,7 @@ class InputModes(unittest.TestCase):
             e.sync_companion()
         except Exception:
             pass  # the bare engine lacks what later lines of the sync need
-        self.assertIn("imode hybrid 0 0 1 1", sent)                       # mode, turn, highlight, swipe typing, strokes
+        self.assertIn("imode hybrid 0 0 1 1 0 0", sent)                   # mode, turn, highlight, swipe typing, strokes, write all, pad writes
         e.tablet_action("kbink 0")
         self.assertFalse(e.cfg["kb_ink"])
 

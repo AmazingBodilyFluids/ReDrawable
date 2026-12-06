@@ -15,7 +15,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - run: python3 -m pip install --user --require-hashes -r pc/requirements-linux.lock
-      - run: cd pc && python3 -m unittest test_shapes test_rmtablet test_panel test_linux test_security
+      - run: cd pc && python3 -m unittest test_shapes test_rmtablet test_panel test_linux test_security test_handwriting
 
   flatpak:
     runs-on: ubuntu-24.04

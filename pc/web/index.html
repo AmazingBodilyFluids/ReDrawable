@@ -239,6 +239,23 @@
             <div class="opt"><div class="tx" data-tip="The tablet shows the pen's strokes in Hybrid; they fade like the ink trail. Also on the tablet, the button left of swipe typing."><div class="t1">Pen strokes</div></div>
               <label class="switch"><input type="checkbox" data-key="kb_ink"><span class="track"></span></label></div>
           </div>
+          <div class="pane pe-hybrid" hidden id="hwPane">
+            <div class="pane-title" data-tip="Write with the pen and the PC types it into whatever has focus. Recognition runs on this PC, offline. The ink is never saved.">Writing</div>
+            <div class="opt hwOff"><div class="tx"><div class="t1" id="hwState"></div></div>
+              <button class="btn" id="hwAdd" data-tip="Windows Settings, Language: pick a language, Language options, Handwriting.">Add languages…</button></div>
+            <div class="opt"><div class="tx" data-tip="Pen on the touchpad: writes text, or works as the pen. Fingers on the pad stay a touchpad either way."><div class="t1">Pen on pad</div></div>
+              <div class="seg" data-key="hw_pad"><button data-v="pen">Pen</button><button data-v="write">Write</button></div></div>
+            <div class="opt"><div class="tx" data-tip="The pen writes text anywhere on the Hybrid screen, over the keys too. Also on the tablet, the button left of rotate."><div class="t1">Write anywhere</div></div>
+              <label class="switch"><input type="checkbox" data-key="hw_write"><span class="track"></span></label></div>
+            <div class="opt"><div class="tx" data-tip="Handwriting languages installed in Windows. Default: Windows' own choice."><div class="t1">Language</div></div>
+              <select class="input" data-key="hw_lang" id="hwLang" style="width:220px"></select></div>
+            <div class="range-row"><span data-tip="How long the pen rests before the words are typed.">Type after</span><input type="range" min="300" max="2500" step="100" data-key="hw_pause_ms" data-type="int" aria-label="Type after"><span class="v" id="hwPauseV"></span></div>
+            <div class="opt"><div class="tx" data-tip="One stroke on its own: scratch out deletes the word just written, a line right to left is Backspace, left to right is Space, down then left is Enter."><div class="t1">Pen gestures</div></div>
+              <label class="switch"><input type="checkbox" data-key="hw_gestures"><span class="track"></span></label></div>
+            <div class="opt"><div class="tx" data-tip="A space goes between words written one after another. A key typed in between stops it."><div class="t1">Auto space</div></div>
+              <label class="switch"><input type="checkbox" data-key="hw_space"><span class="track"></span></label></div>
+            <div class="row between mt"><span class="hint" id="hwLast"></span></div>
+          </div>
           <div class="pane pe-hybrid" hidden>
             <div class="pane-title" data-tip="Pictures beside the touchpad, landscape only. JPEG, PNG or SVG; colour and transparency are kept.">Stickers</div>
             <div class="opt"><div class="tx"><div class="t1">Left</div></div>

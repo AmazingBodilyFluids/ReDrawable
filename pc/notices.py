@@ -143,7 +143,7 @@ def packages(sites):
     return [seen[k] for k in sorted(seen)]
 
 
-def app_packages(roots=("paramiko", "pywebview")):
+def app_packages(roots=("paramiko", "pywebview", "winrt-Windows.UI.Input.Inking", "winrt-Windows.Foundation.Numerics")):
     """The packages this app needs in the Python it runs on: the roots and everything they require
     (not whatever else happens to be installed on a developer's machine)."""
     import re

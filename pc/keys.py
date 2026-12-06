@@ -63,8 +63,9 @@ def label(spec):
 
 
 class Keys:
-    def __init__(self, send=None):
+    def __init__(self, send=None, unicode=None):
         self.held = set()
+        self._unicode = unicode   # tests: catch text() instead of typing it
         self.lock = threading.Lock()
         self._send = send or self._keybd
         self._linux = send is None and sys.platform.startswith("linux")
@@ -122,6 +123,100 @@ class Keys:
     def release_all(self):
         for n in list(self.held):
             self.up(n)
+
+    def text(self, s):
+        """Type any text into the focused window, accents and other scripts included (handwriting).
+        Windows: each character as a Unicode key event, so the keyboard layout doesn't matter.
+        Linux: characters on a US keyboard as keys; anything else through the clipboard and Ctrl+V."""
+        if self._unicode is not None:
+            self._unicode(s)
+        elif sys.platform == "win32":
+            with self.lock:
+                _send_unicode(s)
+        elif self._linux:
+            for chunk, plain in _split_ascii(s):
+                if plain:
+                    for ch in chunk:
+                        self.combo(US_KEYS[ch])
+                else:
+                    _paste(chunk, self.combo)
+
+
+# Characters a US layout types directly (Linux uinput sends key codes, not characters).
+US_KEYS = {c: c for c in string.ascii_lowercase + string.digits + "`-=[]\\;',./"}
+US_KEYS.update({c.upper(): "shift+" + c for c in string.ascii_lowercase})
+US_KEYS.update(dict(zip('~!@#$%^&*()_+{}|:"<>?', ["shift+" + k for k in "`1234567890-=[]\\;',./"])))
+US_KEYS.update({" ": "space", "\n": "enter", "\t": "tab"})
+
+
+def _split_ascii(s):
+    """Runs of text: (chunk, True) typed as keys, (chunk, False) pasted."""
+    out = []
+    for ch in s:
+        plain = ch in US_KEYS
+        if out and out[-1][1] == plain:
+            out[-1][0] += ch
+        else:
+            out.append([ch, plain])
+    return [(c, p) for c, p in out]
+
+
+def _paste(text, combo):
+    """Linux: put text on the clipboard (wl-copy on Wayland, xclip or xsel on X11) and press Ctrl+V."""
+    import os
+    import shutil
+    import subprocess
+    tools = ([["wl-copy"]] if os.environ.get("WAYLAND_DISPLAY") else []) + [["xclip", "-selection", "clipboard"], ["xsel", "-ib"]]
+    for cmd in tools:
+        if shutil.which(cmd[0]):
+            try:
+                subprocess.run(cmd, input=text.encode("utf-8"), timeout=2, check=True)
+            except Exception as ex:
+                print("keys: clipboard:", repr(ex), flush=True)
+                continue
+            combo("ctrl+v")
+            return True
+    print("keys: no clipboard tool (wl-copy, xclip, xsel): can't type", repr(text), flush=True)
+    return False
+
+
+def _send_unicode(s):
+    """Windows: SendInput with KEYEVENTF_UNICODE, one down/up pair per UTF-16 unit; Enter and Tab
+    as their keys (edit boxes expect the key, not the character)."""
+    import ctypes
+    from ctypes import wintypes
+    ULONG_PTR = ctypes.c_size_t
+
+    class KEYBDINPUT(ctypes.Structure):
+        _fields_ = [("wVk", wintypes.WORD), ("wScan", wintypes.WORD), ("dwFlags", wintypes.DWORD),
+                    ("time", wintypes.DWORD), ("dwExtraInfo", ULONG_PTR)]
+
+    class MOUSEINPUT(ctypes.Structure):  # the union's largest member sets INPUT's size
+        _fields_ = [("dx", wintypes.LONG), ("dy", wintypes.LONG), ("mouseData", wintypes.DWORD),
+                    ("dwFlags", wintypes.DWORD), ("time", wintypes.DWORD), ("dwExtraInfo", ULONG_PTR)]
+
+    class _U(ctypes.Union):
+        _fields_ = [("ki", KEYBDINPUT), ("mi", MOUSEINPUT)]
+
+    class INPUT(ctypes.Structure):
+        _fields_ = [("type", wintypes.DWORD), ("u", _U)]
+
+    KEYEVENTF_UNICODE, INPUT_KEYBOARD = 0x4, 1
+    events = []
+    for ch in s:
+        if ch in "\n\t":
+            vk = VK["enter" if ch == "\n" else "tab"]
+            events += [(vk, 0, 0), (vk, 0, KEYUP)]
+            continue
+        data = ch.encode("utf-16-le")
+        for i in range(0, len(data), 2):
+            unit = int.from_bytes(data[i:i + 2], "little")
+            events += [(0, unit, KEYEVENTF_UNICODE), (0, unit, KEYEVENTF_UNICODE | KEYUP)]
+    arr = (INPUT * len(events))()
+    for i, (vk, scan, flags) in enumerate(events):
+        arr[i].type = INPUT_KEYBOARD
+        arr[i].u.ki = KEYBDINPUT(vk, scan, flags, 0, 0)
+    ctypes.windll.user32.SendInput(len(events), arr, ctypes.sizeof(INPUT))
 
 
 class Mouse:

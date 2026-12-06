@@ -207,6 +207,10 @@ class Api:
     def clear_ink(self):
         self._engine.companion.send("clear")
 
+    def hw_settings(self):
+        """Opens Windows' Language settings, where handwriting languages are added."""
+        self._engine.hw_settings()
+
     def tablet_action(self, a):
         """A click on the preview's panel or mask strip: the same action the tablet sends for a tap there."""
         self._engine.tablet_action(str(a))

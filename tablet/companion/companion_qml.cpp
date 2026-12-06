@@ -274,7 +274,7 @@ Window {
     function epMode() {
         if (!penModeItem) return
         // fingers moving the image: the fast animation mode, one clean pass when they lift
-        var m = penDown && (!imodeOn || kbInk) ? modePen : adj ? (modeAnim >= 0 ? modeAnim : modeUI) : epRefreshing ? modeContent
+        var m = penDown && (!imodeOn || kbInk || hwStroke) ? modePen : adj ? (modeAnim >= 0 ? modeAnim : modeUI) : epRefreshing ? modeContent
               : imodeOn ? (modeMono >= 0 ? modeMono : modeUI) : modePen
         if (m >= 0 && penModeItem.mode !== m) penModeItem.mode = m
     }
@@ -461,7 +461,11 @@ Window {
             var im = a[0] === "hybrid" ? "hybrid" : "tablet", ki = a[4] === "1"
             if (im !== imode || (kbInk && !ki)) { endStroke(); clearInk() }   // strokes belong to the screen they were drawn on
             imode = im; kbTurn = a[1] === "1"; kbHi = a[2] === "1"; kbSwipe = a[3] !== "0"; kbInk = ki
+            var hw = a[5] === "1", hp = a[6] === "1"
+            if (im !== "hybrid" || (!hw && !hp)) hwReset()
+            kbWrite = hw; hwPad = hp
         }
+        else if (c === "hwclear") hwClear(parseInt(a[0]))
     }
 
     // ------------------------------------------------ input modes: the mode tab (bottom right)
@@ -557,6 +561,45 @@ Window {
     onStickersChanged: refreshScreen()     // one Content-mode pass, so colour reaches the panel
     property bool kbSwipe: true            // swipe typing on (the toggle left of the highlight one)
     property bool kbInk: false             // Hybrid shows the pen's strokes (the toggle left of that one; Ted)
+    // Handwriting (Ted, 2026-12-06): the pen on the touchpad writes text (hwPad), or anywhere with the
+    // Write toggle (kbWrite, left of the rotate button). The PC routes the same strokes to its
+    // recognizer and sends "hwclear N" once the oldest N strokes are typed. A stroke that begins in
+    // the writing area stays handwriting until the pen lifts, as on the PC.
+    property bool kbWrite: false
+    property bool hwPad: false
+    property var hwStroke: null
+    property var hwLast: null
+    property var hwStrokes: []
+    function hwWhere(pv) { return imodeOn && (kbWrite || (hwPad && inPad(toFrame(pv)))) }
+    function hwPen(pv, pressure, touching, eraser) {  // true: the pen is writing (the tablet draws it, the PC types it)
+        if (!hwStroke) {
+            if (!hwWhere(pv)) return false
+            if (!touching || eraser) return true   // hovering over the writing area
+            hwStroke = fader.createObject(hwLayer, {}); hwLast = pv; penDown = true
+            return true
+        }
+        if (!touching) {
+            var s = hwStrokes; s.push(hwStroke); hwStrokes = s
+            hwStroke = null; hwLast = null; penDown = false
+            return true
+        }
+        var dx = pv.x - hwLast.x, dy = pv.y - hwLast.y, len = Math.sqrt(dx * dx + dy * dy)
+        if (len < 2) return true
+        seg.createObject(hwStroke, {x: hwLast.x, y: hwLast.y, len: len, w: 3 + 4 * pressure,
+                                    rotation: Math.atan2(dy, dx) * 180 / Math.PI})
+        hwLast = pv
+        return true
+    }
+    function hwClear(n) {  // the PC typed the oldest n strokes: they go
+        var s = hwStrokes
+        for (var i = 0; i < n && s.length; i++) s.shift().destroy()
+        hwStrokes = s
+    }
+    function hwReset() {
+        for (var i = 0; i < hwStrokes.length; i++) hwStrokes[i].destroy()
+        if (hwStroke) hwStroke.destroy()
+        hwStrokes = []; hwStroke = null; hwLast = null
+    }
     property var kbDown: ({})              // key index or "t" + top-row index -> fingers on it (for kbHi)
     function kbBarAt(p) {  // the bottom-corner button under p: a media key name, "hilite", or ""
         if (!imodeOn) return ""
@@ -567,6 +610,7 @@ Window {
         if (p.x >= fw - 3 * tabS && p.x < fw - 2 * tabS) return "swipe"
         if (p.x >= fw - 4 * tabS && p.x < fw - 3 * tabS) return "ink"
         if (p.x >= fw - 5 * tabS && p.x < fw - 4 * tabS) return "rotate"
+        if (p.x >= fw - 6 * tabS && p.x < fw - 5 * tabS) return "write"
         return ""
     }
     function kbMediaY() {  // top of the media column: landscape down to the bottom edge, upright down to the pad's foot
@@ -808,6 +852,10 @@ Window {
             if (kbBarAt(p) === g.bar) {
                 if (g.bar === "hilite") { kbHi = !kbHi; act("kbhl " + (kbHi ? 1 : 0)); say(kbHi ? "Key highlight on" : "Key highlight off") }
                 else if (g.bar === "swipe") { kbSwipe = !kbSwipe; act("kbswipe " + (kbSwipe ? 1 : 0)); say(kbSwipe ? "Swipe typing on" : "Swipe typing off") }
+                else if (g.bar === "write") {
+                    kbWrite = !kbWrite; act("kbwrite " + (kbWrite ? 1 : 0)); say(kbWrite ? "Pen writes text" : "Pen is the pen")
+                    if (!kbWrite && !hwPad) hwReset()
+                }
                 else if (g.bar === "ink") {
                     kbInk = !kbInk; act("kbink " + (kbInk ? 1 : 0)); say(kbInk ? "Pen strokes on" : "Pen strokes off")
                     if (!kbInk) { endStroke(); clearInk(); penDown = false }
@@ -905,6 +953,12 @@ Window {
             c.moveTo(-2, 4); c.lineTo(10, -12); c.lineTo(15, -8); c.lineTo(3, 8); c.closePath()
             c.moveTo(-2, 4); c.lineTo(-4, 11); c.lineTo(3, 8)
             c.moveTo(-4, 11); c.bezierCurveTo(-10, 17, -12, 5, -18, 11)
+            if (!on) { c.moveTo(-14, -14); c.lineTo(14, 14) }
+        } else if (n === "write") {  // a pen over a written loop; struck through while off
+            c.moveTo(4, -2); c.lineTo(14, -16); c.lineTo(19, -12); c.lineTo(9, 2); c.closePath()
+            c.moveTo(4, -2); c.lineTo(2, 5); c.lineTo(9, 2)
+            c.moveTo(-20, 14); c.bezierCurveTo(-14, 2, -8, 2, -10, 12); c.bezierCurveTo(-12, 20, -2, 18, 2, 10)
+            c.bezierCurveTo(4, 16, 10, 18, 16, 12)
             if (!on) { c.moveTo(-14, -14); c.lineTo(14, 14) }
         } else if (n === "hilite") {  // a key cap; filled while highlighting is on
             c.rect(-15, -15, 30, 30); c.stroke(); c.beginPath()
@@ -1052,6 +1106,7 @@ Window {
             if (gMode !== "" && gMode !== "dead") { endGesture(); sendTouch() }  // the pen came back: a hand on the screen is a palm
         }
         var p = view.mapFromItem(win.contentItem, px, py)
+        if (mode === "ink" && imodeOn && hwPen(p, pressure, touching, eraser)) { endStroke(); return }   // handwriting
         if (mode === "ink" && imodePen(p, touching)) { endStroke(); penDown = false; return }
         if (mode === "ink" && imodeOn) { inkPen(p, pressure, touching, eraser); return }   // Hybrid: strokes only, no panels under the pen
         if (anyHover && mode === "ink") peekPen(p, touching, inRange)
@@ -1469,6 +1524,7 @@ Window {
         }
 
         Item { id: ink; objectName: "ink"; anchors.fill: parent; z: win.imodeOn ? 800 : 0 }   // Hybrid: over the keyboard screen
+        Item { id: hwLayer; anchors.fill: parent; z: 801 }   // handwriting waiting to be typed (hwPen)
         Rectangle { id: epCover; visible: false; anchors.fill: parent; color: "black"; z: 1000 }
         Rectangle {  // one pixel that changes on each refresh, so the scene graph has a frame to send
             id: epNudge; property bool flip: false
@@ -2009,13 +2065,13 @@ Window {
 
         // ------------------------------------------------ hybrid's bottom corners: media keys, key-highlight toggle
         Repeater {
-            model: win.imodeOn ? win.kbBar.concat(["hilite", "swipe", "ink", "rotate"]) : []
+            model: win.imodeOn ? win.kbBar.concat(["hilite", "swipe", "ink", "rotate", "write"]) : []
             Canvas {
                 property string n: modelData
-                property bool hi: n === "swipe" ? win.kbSwipe : n === "ink" ? win.kbInk : win.kbHi
+                property bool hi: n === "swipe" ? win.kbSwipe : n === "ink" ? win.kbInk : n === "write" ? win.kbWrite : win.kbHi
                 onHiChanged: requestPaint()
                 x: n === "hilite" ? win.fw - 2 * win.tabS : n === "swipe" ? win.fw - 3 * win.tabS : n === "ink" ? win.fw - 4 * win.tabS
-                   : n === "rotate" ? win.fw - 5 * win.tabS : 0
+                   : n === "rotate" ? win.fw - 5 * win.tabS : n === "write" ? win.fw - 6 * win.tabS : 0
                 y: index < win.kbBar.length ? win.kbMediaY() + index * win.tabS : win.fh - win.tabS
                 width: win.tabS; height: win.tabS
                 onPaint: {

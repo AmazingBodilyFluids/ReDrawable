@@ -6,10 +6,10 @@ name: Windows build check
 on:
   workflow_dispatch:
   pull_request:
-    paths: ["installer/**", "pc/requirements*", "pc/notices.py", ".github/workflows/windows-check.yml"]
+    paths: ["installer/**", "pc/requirements*", "pc/notices.py", "pc/handwriting.py", ".github/workflows/windows-check.yml"]
   push:
     branches: ["claude/**"]
-    paths: ["installer/**", "pc/requirements*", "pc/notices.py", ".github/workflows/windows-check.yml"]
+    paths: ["installer/**", "pc/requirements*", "pc/notices.py", "pc/handwriting.py", ".github/workflows/windows-check.yml"]
 
 permissions:
   contents: read
@@ -24,7 +24,7 @@ jobs:
         run: |
           python -m pip install --disable-pip-version-check --require-hashes --only-binary ":all:" -r pc/requirements-build.lock
           python -m pip install --disable-pip-version-check --require-hashes --no-build-isolation -r pc/requirements-windows.lock
-          cd pc; python -m unittest test_shapes test_rmtablet test_panel test_security
+          cd pc; python -m unittest test_shapes test_rmtablet test_panel test_security test_handwriting
       - name: Inno Setup
         shell: pwsh
         run: |
@@ -44,7 +44,7 @@ jobs:
           Get-ChildItem $sp -Directory | Select-Object -ExpandProperty Name
           if (Get-ChildItem $sp | Where-Object { $_.Name -match '^(pip|setuptools|wheel)([-_.]|$)' }) { throw "build tools left in the package" }
           # the bundled runtime must still start the parts it needs, without the build tools
-          & (Join-Path $app "runtime\python\python.exe") -c "import webview, paramiko, clr_loader; import webview.platforms.winforms; print('runtime imports ok')"
+          & (Join-Path $app "runtime\python\python.exe") -c "import webview, paramiko, clr_loader; import webview.platforms.winforms; import winrt.windows.ui.input.inking, winrt.windows.foundation.numerics; print('runtime imports ok')"
           if ($LASTEXITCODE) { throw "the packaged runtime can't import what the app needs" }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:

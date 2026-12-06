@@ -1,2 +1,6 @@
 paramiko>=3.4
 pywebview>=5.3
+# Windows: the handwriting recognizer Windows ships (Windows.UI.Input.Inking), through pywinrt (MIT)
+winrt-Windows.UI.Input.Inking>=3.2 ; sys_platform == "win32"
+winrt-Windows.Foundation>=3.2 ; sys_platform == "win32"
+winrt-Windows.Foundation.Numerics>=3.2 ; sys_platform == "win32"

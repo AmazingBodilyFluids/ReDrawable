@@ -261,6 +261,7 @@ function render() {
 
   if (Date.now() > themeHold) applyTheme(S.cfg.theme || "intaglio");
 
+  renderHw();
   // bound settings
   for (const el of $$("[data-key]")) {
     const k = el.dataset.key, v = S.cfg[k];
@@ -387,6 +388,7 @@ document.addEventListener("input", e => {
     if (el.dataset.key === "threshold") $("#threshV").textContent = Math.round(v * 100) + "%";
     if (el.dataset.key === "pressure_smooth") $("#smoothV").textContent = smoothText(v);
     if (el.dataset.key === "touchpad_speed") $("#tpSpeedV").textContent = v.toFixed(1) + "×";
+    if (el.dataset.key === "hw_pause_ms") $("#hwPauseV").textContent = (v / 1000).toFixed(1) + " s";
     drawCurve();
     clearTimeout(el._t);
     el._t = setTimeout(() => api().set(el.dataset.key, v), 120);
@@ -673,6 +675,7 @@ const Hybrid = {
     out.push({ x: W - 3 * this.TAB, y: H - this.TAB, w: this.TAB, h: this.TAB, t: S.cfg.swipe_type === false ? "~̸" : "~", n: "swipe", k: "bar" });
     out.push({ x: W - 4 * this.TAB, y: H - this.TAB, w: this.TAB, h: this.TAB, t: S.cfg.kb_ink ? "✎" : "✎̸", n: "ink", k: "bar" });
     out.push({ x: W - 5 * this.TAB, y: H - this.TAB, w: this.TAB, h: this.TAB, t: "⟳", n: "rotate", k: "bar" });
+    out.push({ x: W - 6 * this.TAB, y: H - this.TAB, w: this.TAB, h: this.TAB, t: S.cfg.hw_write ? "✍" : "✍̸", n: "write", k: "bar" });
     let pad;
     if (land) { const py = ky + 5 * rh + M, pw = Math.min(W * 0.5, 1100); pad = { x: (W - pw) / 2, y: py, w: pw, h: H - M - py }; }
     else pad = { x: this.TAB, y: M, w: W - this.TAB - M, h: rowY - 2 * M };
@@ -782,6 +785,47 @@ const Hybrid = {
   },
 };
 
+// ---- handwriting (Hybrid > Writing): engine state, languages, the last words typed
+const HW_WHY = { none: "No handwriting language installed", missing: "Handwriting engine missing from this copy",
+  platform: "No handwriting engine on this system yet", starting: "Starting…" };
+function renderHw() {
+  const hw = S.hw || { why: "starting", langs: [] }, ok = !hw.why;
+  $("#hwState").textContent = ok ? "" : HW_WHY[hw.why] || "Off";
+  $(".hwOff").hidden = ok;
+  $("#hwAdd").hidden = hw.why !== "none" || S.os !== "windows";
+  for (const el of $$("#hwPane [data-key]")) el.closest(".opt, .range-row").classList.toggle("is-off", !ok);
+  const sel = $("#hwLang"), want = ["", ...hw.langs].join("|");
+  if (sel.dataset.have !== want) {
+    sel.dataset.have = want;
+    sel.innerHTML = "";
+    for (const [v, t] of [["", "Windows default"], ...hw.langs.map(n => [n, n])]) {
+      const o = document.createElement("option"); o.value = v; o.textContent = t; sel.appendChild(o);
+    }
+  }
+  $("#hwPauseV").textContent = ((S.cfg.hw_pause_ms || 800) / 1000).toFixed(1) + " s";
+  const st = hw.stats;
+  $("#hwLast").textContent = st && st.words ? `${st.words} words written · last read in ${st.ms} ms` : "";
+}
+$("#hwAdd").addEventListener("click", () => api().hw_settings());
+
+// the writing waiting to be typed, and the last words, on the touchpad of the Hybrid picture
+function drawHw(ctx, f) {
+  const hw = LIVE.hw;
+  if (!hw || !Hybrid.on()) return;
+  ctx.strokeStyle = "#111"; ctx.lineWidth = 2; ctx.lineCap = "round"; ctx.lineJoin = "round";
+  for (const st of hw.ink || []) {
+    ctx.beginPath();
+    st.forEach(([fx, fy], i) => { const [x, y] = Hybrid.toView(f, fx, fy); if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); });
+    ctx.stroke();
+  }
+  const L = Hybrid.layout(), pad = L.boxes.find(b => b.k === "pad");
+  if (hw.last && pad) {
+    const [x, y] = Hybrid.toView(f, (pad.x + 24) / L.W, (pad.y + 40) / L.H);
+    ctx.save(); ctx.translate(x, y); if (Hybrid.rot(f)) ctx.rotate(Math.PI / 2);
+    ctx.fillStyle = C.area; ctx.font = `13px ${C.mono}`; ctx.fillText(hw.last, 0, 0); ctx.restore();
+  }
+}
+
 const statics = {};
 function drawTablet(cv) {
   if (!S || !cv.offsetParent) return;
@@ -843,6 +887,7 @@ function drawLive() {
     const f = id === "scrPreview" ? Scr.frame() : frameRect(w, h);
     if (!f) continue;
     if (Hybrid.on() && LIVE.keys && LIVE.keys.length) Hybrid.draw(ctx, f, LIVE.keys);
+    drawHw(ctx, f);
     drawFingers(ctx, f);
     if (id === "scrPreview" && !(Hybrid.on() && Hybrid.turned())) Ink.draw(ctx, f);
     if (!p) continue;

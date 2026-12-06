@@ -27,6 +27,7 @@ import keys
 import penmask
 import paths
 import shapes
+import handwriting
 import touchpad
 
 CAL_MODES = {
@@ -77,6 +78,13 @@ DEFAULTS = {
     "kb_top": {},                  # hybrid top row: F-keys replaced by shortcuts (clean_kb_top)
     "stickers": {},                # hybrid, landscape: side ("left"/"right") -> version of sticker-<side>.png
     "pad_gestures": "mixed",       # touchpad gestures: mixed (3 fingers undo/redo, 4 Windows) | drawing | windows
+    # handwriting (Hybrid): the pen on the touchpad writes text (pen | write); hw_write = the Write
+    # toggle in the bottom row: the pen writes anywhere on the Hybrid screen
+    "hw_pad": "write", "hw_write": False,
+    "hw_lang": "",                 # Windows handwriting engine by name; "" = Windows' default
+    "hw_pause_ms": 800,            # the pen rests this long before the words are typed
+    "hw_gestures": True,           # scratch out / lines / hook edit the text
+    "hw_space": True,              # a space goes between words written one after another
     "swipe_words": [],             # swipe typing: words the user picked from the suggestions (learned)         # hybrid keys turn black while pressed (the toggle by the mode tab)
     "pressure_smooth": 0.0,  # 0 = off; up to 1 = strongest (rt.PressureSmoother)
     "panel_buttons": None,  # filled from DEFAULT_BUTTONS below; always the active profile's buttons
@@ -971,6 +979,7 @@ class Worker(threading.Thread):
                     self.release(pen_out)
                     pen_out = None
                 snap = bool(e.cfg.get("snap")) and pen_out is not None and e.cal is None
+                e.hw_tick()
                 if not chunk:
                     if snap:
                         self.snapper.hold_ms = int(e.cfg.get("snap_hold_ms") or 600)
@@ -992,6 +1001,8 @@ class Worker(threading.Thread):
                         if down and not was_down:
                             e.on_tap((s.x, s.y))
                     elif pen_out is not None:
+                        if e.hw_route(s):  # handwriting: these strokes become text, not pen input
+                            s = rt.PenState()
                         level = e.mask_level(s)
                         if e.over_panel(s) or level >= penmask.FULL:
                             s = rt.PenState()  # over the tablet's buttons or masked: out of range for Windows
@@ -1051,6 +1062,11 @@ class Worker(threading.Thread):
 
 
 class Engine:
+    scribe = None        # handwriting (class defaults: tests build engines without __init__)
+    recognizer = None
+    hw_why = "starting"
+    hw_langs = ()
+
     def __init__(self, on_change=None):
         self.lock = threading.RLock()
         self.on_change = on_change or (lambda: None)
@@ -1121,6 +1137,11 @@ class Engine:
         self.trail_seen = 0     # the last pen report the page has had
         self.touch_out = None   # WindowsTouch, made when a profile first uses Windows touch
         self.touchpad = None    # touchpad.TouchPad, made when Hybrid's touchpad is first used
+        self.scribe = None      # handwriting.Scribe, once the recognizer is up (hw_start)
+        self.hw_why = "starting"  # "" = ready; none (no language installed) | missing | platform | starting
+        self.hw_langs = []
+        self.recognizer = None
+        threading.Thread(target=self.hw_start, daemon=True).start()
         self.load_masks()
         self.load_traces()
         self.one_open()
@@ -1193,6 +1214,8 @@ class Engine:
             "pen_rate": self.rate.last, "mask_ver": self.pmask.ver, "mask_pct": round(100 * self.pmask.coverage()),
             "gesture_list": self.gesture_list(), "trace_key": self.trace_key(), "mask_vers": {k: m.ver for k, m in self.masks.items()},
             "strip_px": self.panel_px(), "strip_side": self.strip_side(), "strip_shown": bool(self.strip_frac()), "trace_thumb_vers": self.trace_thumb_vers(), "tap_slots": TAP_SLOTS, "taps": clean_taps(self.cfg.get("taps")),
+            "hw": {"why": self.hw_why, "langs": self.hw_langs, "lang": self.recognizer.lang if self.recognizer else "",
+                   "stats": dict(self.scribe.stats) if self.scribe else None},
         }
 
     def live(self):
@@ -1208,6 +1231,9 @@ class Engine:
             out["keys"] = [k for k, (at, held) in list(self.kb_seen.items()) if (held and k in self.keys.held) or now - at < 0.4]
             if self.touchpad:  # the pad's button areas, while held
                 out["keys"] += ["pad" + n for n in sorted(self.touchpad.held)]
+            if self.scribe and self.hw_on("any"):
+                W, H = self.hw_size()
+                out["hw"] = self.scribe.live(W, H)
         w = self.worker
         s = w.latest if w else None
         # the reports in between, thinned to what a picture needs: [p, q, pressure 0..1024 (0 = hover), tilt x, tilt y]
@@ -1294,6 +1320,14 @@ class Engine:
                     self.touchpad.release_holds()
             if key == "touchpad_speed":
                 val = max(0.2, min(3.0, float(val)))
+            if key == "hw_pad" and val not in ("pen", "write"):
+                val = "write"
+            if key in ("hw_write", "hw_gestures", "hw_space"):
+                val = bool(val)
+            if key == "hw_pause_ms":
+                val = max(300, min(2500, int(val)))
+            if key == "hw_lang":
+                val = str(val or "")
             if key == "pad_gestures" and val not in ("mixed", "drawing", "windows"):
                 val = "mixed"
             if key == "pad_scroll":
@@ -1341,6 +1375,8 @@ class Engine:
                 self.trace_store()
             self.refresh_mapper()
             self.save()
+        if key.startswith("hw_") or key == "input_mode":
+            self.hw_apply()
         if key in ("companion_rot", "panel", "panel_open", "panel_open_right", "panel_show", "mask_show", "mask_panel", "mask_strip_open", "mask_side",
                    "panel_fingers", "mask_fingers", "trace_fingers",
                    "trace_panel", "trace_side", "trace_strip_open", "trace_show"):
@@ -1351,7 +1387,7 @@ class Engine:
                    "paper", "paper_mm", "trace_file", "trace_opacity", "trace_scale", "trace_x", "trace_y",
                    "trace_adjust", "mask_on", "mask_invert", "mask_panel", "mask_strip_open",
                    "trace_panel", "trace_side", "trace_strip_open", "trace_show",
-                   "taps", "input_mode", "kb_top", "swipe_type", "kb_highlight", "kb_ink"):
+                   "taps", "input_mode", "kb_top", "swipe_type", "kb_highlight", "kb_ink", "hw_pad", "hw_write"):
             self.sync_companion()
         if key in ("cable_switch", "wifi"):
             self.companion.send(f"linger {self.linger_s()}")
@@ -2071,6 +2107,16 @@ class Engine:
                 self.save()
             self.changed()
             return
+        elif name == "kbwrite":  # the Write toggle: the pen writes text anywhere on the Hybrid screen
+            if arg == "1" and self.scribe is None:
+                self.companion.send("toast " + self.hw_reason())
+            with self.lock:
+                self.cfg["hw_write"] = arg == "1" and self.scribe is not None
+                self.save()
+            self.hw_apply()
+            self.sync_companion()
+            self.changed()
+            return
         elif name == "kbswipe":  # the swipe-typing toggle next to it
             with self.lock:
                 self.cfg["swipe_type"] = arg == "1"
@@ -2097,6 +2143,8 @@ class Engine:
         elif name == "keytap":  # any other key on the keyboard screen (held modifiers stay held)
             self.kb_seen[arg] = [time.time(), False]
             self.swipe_space = False  # a tapped key: the next swiped word follows it directly
+            if self.scribe:
+                self.scribe.broke()  # and a written word gets no space before it
             custom = clean_kb_top(self.cfg.get("kb_top")).get(arg)   # an F-key replaced by a shortcut
             try:
                 self.keys.combo(custom["keys"] if custom else arg)
@@ -2761,6 +2809,8 @@ class Engine:
                 "Wi-Fi is off here. The tablet still takes Wi-Fi logins until it's next plugged in, when the app switches that off."}
 
     def on_disconnected(self, worker):
+        if self.scribe:
+            self.scribe.reset()
         if self.touchpad:
             self.touchpad.mute()  # the pad's own canvas drag ends here too
         self.mouse.end()
@@ -2913,7 +2963,7 @@ class Engine:
             return
         self.refresh_mapper()  # the panel's share of the tablet depends on mode and rotation
         c.send(f"rot {self.companion_rotation()}")
-        c.send(f"imode {self.cfg.get('input_mode', 'tablet')} {int(bool(self.cfg.get('kb_turn')))} {int(bool(self.cfg.get('kb_highlight')))} {int(bool(self.cfg.get('swipe_type', True)))} {int(bool(self.cfg.get('kb_ink')))}")
+        c.send(f"imode {self.cfg.get('input_mode', 'tablet')} {int(bool(self.cfg.get('kb_turn')))} {int(bool(self.cfg.get('kb_highlight')))} {int(bool(self.cfg.get('swipe_type', True)))} {int(bool(self.cfg.get('kb_ink')))} {int(self.hw_on('all'))} {int(self.hw_on('pad'))}")
         c.send("kbtop " + json.dumps(kb_top_labels(self.cfg.get("kb_top"))))
         self.push_stickers()
         shown = self.panel_shown()
@@ -3119,6 +3169,119 @@ class Engine:
         if self.touch_out:
             self.touch_out.update({cid: self.mapper.frac_to_screen(p, q) for cid, p, q in pts} if live else {})
 
+    # ------------------------------------------------------------------ handwriting (Hybrid)
+
+    def hw_start(self):
+        """Bring up the recognizer (a second or so on Windows) off the UI thread."""
+        rec, why = handwriting.make_recognizer()
+        self.recognizer = rec
+        self.hw_langs = rec.languages() if rec else []
+        if rec:
+            self.scribe = handwriting.Scribe(self.hw_out())
+            self.scribe.recognize = rec.recognize
+        self.hw_why = why
+        print(f"handwriting: {'ready, ' + ', '.join(self.hw_langs) if rec else 'off (' + why + ')'}", flush=True)
+        self.hw_apply()
+        if self.companion.running:
+            self.sync_companion()
+        self.changed()
+
+    def hw_out(self):
+        e = self
+
+        class Out:
+            def text(self, s):
+                e.keys.text(s)
+
+            def key(self, spec):
+                e.keys.combo(spec)
+
+            def clear(self, n):
+                e.companion.send(f"hwclear {n}")
+
+            def log(self, line):
+                print(line, flush=True)
+        return Out()
+
+    def hw_reason(self):
+        return {"none": "No handwriting language installed in Windows", "missing": "Handwriting engine missing",
+                "platform": "No handwriting engine on this system yet", "starting": "Handwriting is starting"}.get(self.hw_why, "Handwriting is off")
+
+    def hw_apply(self):
+        """Settings -> the scribe and the recognizer's language."""
+        sc, rec = self.scribe, self.recognizer
+        if rec is not None:
+            try:
+                rec.use(self.cfg.get("hw_lang") or "")
+            except Exception as ex:
+                print("handwriting: language:", repr(ex), flush=True)
+        if sc is None:
+            return
+        sc.pause_ms = int(self.cfg.get("hw_pause_ms") or 800)
+        sc.gestures = bool(self.cfg.get("hw_gestures", True))
+        sc.auto_space = bool(self.cfg.get("hw_space", True))
+        if not self.hw_on("any"):
+            sc.reset()
+
+    def hw_on(self, which):
+        """Handwriting in use: "pad" (pen on the pad writes), "all" (the Write toggle) or "any"."""
+        if self.scribe is None or not self.hybrid():
+            return False
+        pad, allw = self.cfg.get("hw_pad", "write") == "write", bool(self.cfg.get("hw_write"))
+        return {"pad": pad, "all": allw}.get(which, pad or allw)
+
+    def hw_size(self):
+        W, H = self.view_size()
+        return (H, W) if self.kb_turned() else (W, H)
+
+    def hw_frame(self, s):
+        """The pen in pixels of the Hybrid frame as the tablet is held (the companion's imFrame)."""
+        if not self.mapper:
+            return None
+        p, q = self.mapper.oriented(*self.mapper.uv(s.x, s.y))
+        if self.kb_turned():  # see Mapper.held: the frame's top-left is the screen's top-right
+            p, q = q, 1 - p
+        W, H = self.hw_size()
+        return p * W, q * H, W, H
+
+    def hw_route(self, s):
+        """True if this pen report belongs to handwriting (the PC must not get it as a pen)."""
+        sc = self.scribe
+        if sc is None:
+            return False
+        if not self.hw_on("any"):
+            if sc.writing():
+                sc.lift()
+            return False
+        down = s.in_range and (s.touch or s.pressure > 0) and not s.rubber
+        f = self.hw_frame(s) if s.in_range else None
+        pmax = float(self.mapper.absinfo["PRESSURE"]["max"] or 4096)
+        if sc.writing():  # a stroke that began in the writing area stays writing until the pen lifts
+            if f and down:
+                sc.feed(f[0], f[1], s.pressure / pmax, True)
+            else:
+                sc.lift()
+            return True
+        if f is None:
+            return False
+        x, y, W, H = f
+        if not self.hw_on("all"):
+            px, py, pw, ph = handwriting.pad_rect(W, H)
+            if not (px <= x < px + pw and py <= y < py + ph):
+                return False
+        if down:
+            sc.feed(x, y, s.pressure / pmax, True)
+        return True  # hovering over the writing area: no cursor on the PC either
+
+    def hw_tick(self):
+        if self.scribe is not None:
+            self.scribe.tick()
+
+    def hw_settings(self):
+        """Windows Settings > Time & language > Language, where handwriting languages are added."""
+        if sys.platform == "win32":
+            os.startfile("ms-settings:regionlanguage")
+
     # ------------------------------------------------------------------ swipe typing (hybrid keyboard)
 
     def swipe_decoder(self):
@@ -3152,6 +3315,8 @@ class Engine:
         if "shift" in self.keys.held:  # Shift (held or locked on the tablet) capitalises the word only
             self.keys.up("shift", mask=False)
             cap = True
+        if self.scribe:
+            self.scribe.broke()
         if getattr(self, "swipe_space", False):  # swiped words in a row get a space between them
             self.keys.combo("space")
         self.type_word(cands[0], cap)
