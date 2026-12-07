@@ -52,8 +52,8 @@ jobs:
           test ! -e AppDir/usr/share/redrawable/tablet/keytest
       - name: Start it once (headless) to catch missing libraries
         run: |
-          # a desktop's own graphics drivers (the AppImage uses the host's, like on a real PC)
-          sudo apt-get install -y --no-install-recommends xvfb x11-utils libegl-mesa0 libgl1-mesa-dri libglx-mesa0
+          # a desktop's own OpenGL libraries and drivers (the AppImage uses the host's, like on a real PC)
+          sudo apt-get install -y --no-install-recommends xvfb x11-utils libegl1 libgl1 libgles2 libegl-mesa0 libgl1-mesa-dri libglx-mesa0
           chmod +x ReDrawable-0.16.0-x86_64.AppImage
           cat > smoke.sh <<'EOF'
           #!/bin/sh

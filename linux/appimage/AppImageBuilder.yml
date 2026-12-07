@@ -51,16 +51,21 @@ AppDir:
       - librsvg2-common
       - shared-mime-info
       - gstreamer1.0-plugins-base
-      # glvnd's libEGL / libGL dispatchers: WebKitGTK links libEGL.so.1, and a desktop without it
-      # (or the CI runner) can't load WebKit at all. The vendor drivers stay the host's (below).
-      - libegl1
-      - libgl1
-      - libgles2
     exclude:
       - adwaita-icon-theme
       - humanity-icon-theme
       - dconf-service
-      - libgl1-mesa-dri    # the host's graphics drivers are used instead
+      # The whole OpenGL stack is the host's: glvnd's libEGL / libGL / libGLESv2 have to be the same
+      # version as the libGLdispatch they load, and the host's Mesa brings that one. Ubuntu 22.04's
+      # 1.4.0 copies on a host with glvnd 1.7 answered every GL call with nothing: WebKit's web
+      # process then stopped with "No provider of glViewport found". Every desktop has these libraries.
+      - libegl1
+      - libgl1
+      - libgles2
+      - libglx0
+      - libopengl0
+      - libglvnd0
+      - libgl1-mesa-dri
       - libegl-mesa0
       - libglx-mesa0
       - libgbm1
