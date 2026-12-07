@@ -659,8 +659,8 @@ Window {
     // hugging the right edge shows the level, and goes again a moment after the finger lifts.
     // The swipe moves the level from where it was: a full swipe over the gauge's height = 0 to 100%.
     property bool lightShown: false
-    property real lightBulge: 64     // the gauge's curve: how far its middle reaches in from the edge
-    property real lightThick: 34     // the gauge's band width (Ted 2026-12-07: the wide crescent)
+    property real lightBulge: 48     // the gauge's curve: how far its middle reaches in from the edge
+    property real lightThick: 24     // the gauge's band width (Ted 2026-12-07: the slimmer crescent, D)
     property real lightSpan: 400     // the gauge's height (landscape)
     Timer { id: lightHide; interval: 1200; onTriggered: win.lightShown = false }
     function kbLightSwipe(g, p) {
