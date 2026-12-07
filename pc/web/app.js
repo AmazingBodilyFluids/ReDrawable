@@ -720,7 +720,9 @@ const Hybrid = {
   drawSticker(ctx, f, L, b) {
     const im = this.stickers[b.n];
     if (!im || !im.width) return;
-    const [x, y, w, h] = this.box(f, L, b), r = this.rot(f), bw = r ? h : w, bh = r ? w : h;
+    // scale (cfg sticker_fx): about the space's centre; above 100% it covers part of the keys and pad
+    const sc = Math.max(0.2, Math.min(2, (this.stickerFx(b.n).scale || 100) / 100));
+    const [x, y, w, h] = this.box(f, L, b), r = this.rot(f), bw = (r ? h : w) * sc, bh = (r ? w : h) * sc;
     const k = Math.min(bw / im.width, bh / im.height), dw = im.width * k, dh = im.height * k;
     ctx.save(); ctx.translate(x + w / 2, y + h / 2);
     if (r) ctx.rotate(Math.PI / 2);
@@ -753,22 +755,19 @@ const Hybrid = {
   // alpha is left alone, so transparency stays
   adjust(cv, fx) {
     const br = fx.brightness / 100, c = fx.contrast / 100, sat = fx.saturation / 100;
-    const k = Math.max(0.2, Math.min(1, (fx.scale ?? 100) / 100));
-    if (br === 1 && c === 1 && sat === 1 && k === 1) return cv.toDataURL("image/png");
-    // scale: a transparent margin round the picture, same shape, so the tablet (which fits the
-    // picture to its space) and the desktop picture both show it smaller and centred
+    if (br === 1 && c === 1 && sat === 1) return cv.toDataURL("image/png");
     const out = document.createElement("canvas");
-    out.width = Math.round(cv.width / k); out.height = Math.round(cv.height / k);
-    const g = out.getContext("2d"), ox = Math.round((out.width - cv.width) / 2), oy = Math.round((out.height - cv.height) / 2);
-    g.drawImage(cv, ox, oy);
-    const img = g.getImageData(ox, oy, cv.width, cv.height), d = img.data;
+    out.width = cv.width; out.height = cv.height;
+    const g = out.getContext("2d");
+    g.drawImage(cv, 0, 0);
+    const img = g.getImageData(0, 0, out.width, out.height), d = img.data;
     for (let i = 0; i < d.length; i += 4) {
       const r = d[i], gg = d[i + 1], b = d[i + 2], l = 0.299 * r + 0.587 * gg + 0.114 * b;
       d[i] = ((l + (r - l) * sat - 128) * c + 128) * br;      // Uint8ClampedArray rounds and clamps
       d[i + 1] = ((l + (gg - l) * sat - 128) * c + 128) * br;
       d[i + 2] = ((l + (b - l) * sat - 128) * c + 128) * br;
     }
-    g.putImageData(img, ox, oy);
+    g.putImageData(img, 0, 0);
     return out.toDataURL("image/png");
   },
   // a slider let go: start again from the picture as picked, apply both values, send it to the tablet

@@ -77,7 +77,7 @@ DEFAULTS = {
     "swipe_type": True,            # hybrid keyboard: a finger sliding across the letters types a word
     "kb_top": {},                  # hybrid top row: F-keys replaced by shortcuts (clean_kb_top)
     "stickers": {},                # hybrid, landscape: side ("left"/"right") -> version of sticker-<side>.png
-    "sticker_fx": {},              # side -> {"brightness", "contrast", "saturation", "scale": %} (100 = as picked / fills its space); the page applies them
+    "sticker_fx": {},              # side -> {"brightness", "contrast", "saturation", "scale": %} (100 = as picked / fits its space; scale is drawn by the tablet and may overlap the keys); the page applies them
     "pad_gestures": "mixed",       # touchpad gestures: mixed (3 fingers undo/redo, 4 Windows) | drawing | windows
     # handwriting (Hybrid): the pen on the touchpad writes text (pen | write); hw_write = the Write
     # toggle in the bottom row: the pen writes anywhere on the Hybrid screen
@@ -1842,7 +1842,7 @@ class Engine:
         raw = base64.b64decode(str(data_url).split(",", 1)[1])
         return raw if raw.startswith(b"\x89PNG") and len(raw) <= 8_000_000 else None
 
-    STICKER_FX = {"brightness": (0, 200), "contrast": (0, 200), "saturation": (0, 200), "scale": (20, 100)}
+    STICKER_FX = {"brightness": (0, 200), "contrast": (0, 200), "saturation": (0, 200), "scale": (20, 200)}
 
     def set_sticker(self, side, data_url, src_url=None, fx=None):
         """The sticker as shown (contrast and saturation applied by the page); src_url, when given,
@@ -1943,6 +1943,8 @@ class Engine:
                 sent = c.sticker_sent[side] = (ver, remote)
             out[side] = sent[1]
         c.send("stickers " + json.dumps(out))
+        fx = self.cfg.get("sticker_fx") or {}
+        c.send("stickerscale " + json.dumps({side: (fx.get(side) or {}).get("scale", 100) / 100 for side in out}))
 
     def trace_thumbs(self):
         out = {}

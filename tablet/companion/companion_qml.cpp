@@ -424,6 +424,7 @@ Window {
         }
         else if (c === "traceadjust") traceAdjust = a[0] === "1"
         else if (c === "stickers") stickers = JSON.parse(a.join(" "))
+        else if (c === "stickerscale") { stickerScale = JSON.parse(a.join(" ")); refreshScreen() }
         else if (c === "mask") {  // mask <on> <inverted>
             maskOn = a[0] === "1"; maskInvert = a[1] === "1"
         }
@@ -558,6 +559,9 @@ Window {
     readonly property var kbBar: ["volumeup", "volumedown", "volumemute", "playpause"]
     property bool kbHi: false              // pressed keys turn black while held
     property var stickers: ({})            // side -> the sticker's file on the tablet (PNG, colour + transparency)
+    // side -> size against its space (1 = fits it). Above 1 it grows about the space's centre over the
+    // keys and pad (Ted): drawn on top, but touches still go to the keys and pad under it
+    property var stickerScale: ({})
     onStickersChanged: refreshScreen()     // one Content-mode pass, so colour reaches the panel
     property bool kbSwipe: true            // swipe typing on (the toggle left of the highlight one)
     property bool kbInk: false             // Hybrid shows the pen's strokes (the toggle left of that one; Ted)
@@ -2051,7 +2055,9 @@ Window {
                 Image {
                     property var r: modelData === "left" ? win.kb.sl : win.kb.sr
                     visible: r !== null && !!win.stickers[modelData]
-                    x: r ? r.x : 0; y: r ? r.y : 0; width: r ? r.w : 0; height: r ? r.h : 0
+                    property real k: Math.max(0.2, Math.min(2, Number(win.stickerScale[modelData] || 1)))
+                    x: r ? r.x + r.w * (1 - k) / 2 : 0; y: r ? r.y + r.h * (1 - k) / 2 : 0
+                    width: r ? r.w * k : 0; height: r ? r.h * k : 0
                     source: win.stickers[modelData] ? "file://" + win.stickers[modelData] : ""
                     fillMode: Image.PreserveAspectFit; smooth: true; cache: false; asynchronous: false
                 }
