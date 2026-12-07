@@ -493,7 +493,9 @@ Window {
     readonly property real kbM: 20
     readonly property real kbPadBtnH: 130   // the pad's button strip: 14 mm on the Paper Pro
     onImodeChanged: { kbReset(); refreshScreen() }
-    function modeTabShown() { return mode === "ink" }
+    // the mode tab sits under whatever is on the right side (Ted, 2026-12-07): an open right panel or
+    // strip, or a panel tab in that corner, hides it and takes the touches there
+    function modeTabShown() { return mode === "ink" && (imodeOn || uiAt(Qt.point(fw - tabS / 2, fh - tabS / 2)) === null) }
     function modeTabHit(p) {
         return modeTabShown() && p.x >= fw - tabS && p.x < fw && p.y >= fh - tabS && p.y < fh
     }
