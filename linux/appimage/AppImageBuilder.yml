@@ -29,7 +29,7 @@ AppDir:
     id: io.github.amazingbodilyfluids.ReDrawable
     name: ReDrawable
     icon: redrawable
-    version: 0.15.0
+    version: 0.16.0
     exec: usr/bin/python3
     exec_args: "$APPDIR/usr/share/redrawable/pc/app.py $@"
 
@@ -106,6 +106,6 @@ AppDir:
 
 AppImage:
   arch: x86_64
-  file_name: ReDrawable-0.15.0-x86_64.AppImage
+  file_name: ReDrawable-0.16.0-x86_64.AppImage
   update-information: None
   sign-key: None
