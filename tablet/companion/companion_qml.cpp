@@ -609,8 +609,8 @@ Window {
         if (p.x >= fw - 2 * tabS && p.x < fw - tabS) return "hilite"
         if (p.x >= fw - 3 * tabS && p.x < fw - 2 * tabS) return "swipe"
         if (p.x >= fw - 4 * tabS && p.x < fw - 3 * tabS) return "ink"
-        if (p.x >= fw - 5 * tabS && p.x < fw - 4 * tabS) return "rotate"
-        if (p.x >= fw - 6 * tabS && p.x < fw - 5 * tabS) return "write"
+        if (p.x >= fw - 6 * tabS && p.x < fw - 5 * tabS) return "rotate"
+        if (p.x >= fw - 5 * tabS && p.x < fw - 4 * tabS) return "write"
         return ""
     }
     function kbMediaY() {  // top of the media column: landscape down to the bottom edge, upright down to the pad's foot
@@ -2071,7 +2071,7 @@ Window {
                 property bool hi: n === "swipe" ? win.kbSwipe : n === "ink" ? win.kbInk : n === "write" ? win.kbWrite : win.kbHi
                 onHiChanged: requestPaint()
                 x: n === "hilite" ? win.fw - 2 * win.tabS : n === "swipe" ? win.fw - 3 * win.tabS : n === "ink" ? win.fw - 4 * win.tabS
-                   : n === "rotate" ? win.fw - 5 * win.tabS : n === "write" ? win.fw - 6 * win.tabS : 0
+                   : n === "write" ? win.fw - 5 * win.tabS : n === "rotate" ? win.fw - 6 * win.tabS : 0
                 y: index < win.kbBar.length ? win.kbMediaY() + index * win.tabS : win.fh - win.tabS
                 width: win.tabS; height: win.tabS
                 onPaint: {

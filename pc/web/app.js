@@ -674,8 +674,8 @@ const Hybrid = {
     out.push({ x: W - this.TAB, y: H - this.TAB, w: this.TAB, h: this.TAB, t: "⌨", n: "mode", k: "bar" });
     out.push({ x: W - 3 * this.TAB, y: H - this.TAB, w: this.TAB, h: this.TAB, t: S.cfg.swipe_type === false ? "~̸" : "~", n: "swipe", k: "bar" });
     out.push({ x: W - 4 * this.TAB, y: H - this.TAB, w: this.TAB, h: this.TAB, t: S.cfg.kb_ink ? "✎" : "✎̸", n: "ink", k: "bar" });
-    out.push({ x: W - 5 * this.TAB, y: H - this.TAB, w: this.TAB, h: this.TAB, t: "⟳", n: "rotate", k: "bar" });
-    out.push({ x: W - 6 * this.TAB, y: H - this.TAB, w: this.TAB, h: this.TAB, t: S.cfg.hw_write ? "✍" : "✍̸", n: "write", k: "bar" });
+    out.push({ x: W - 6 * this.TAB, y: H - this.TAB, w: this.TAB, h: this.TAB, t: "⟳", n: "rotate", k: "bar" });
+    out.push({ x: W - 5 * this.TAB, y: H - this.TAB, w: this.TAB, h: this.TAB, t: S.cfg.hw_write ? "✍" : "✍̸", n: "write", k: "bar" });
     let pad;
     if (land) { const py = ky + 5 * rh + M, pw = Math.min(W * 0.5, 1100); pad = { x: (W - pw) / 2, y: py, w: pw, h: H - M - py }; }
     else pad = { x: this.TAB, y: M, w: W - this.TAB - M, h: rowY - 2 * M };
@@ -785,7 +785,7 @@ const Hybrid = {
   },
 };
 
-// ---- handwriting (Hybrid > Writing): engine state, languages, the last words typed
+// ---- handwriting (Hybrid > Handwriting): engine state, languages, the last words typed
 const HW_WHY = { none: "No handwriting language installed", missing: "Handwriting engine missing from this copy",
   platform: "No handwriting engine on this system yet", starting: "Starting…" };
 function renderHw() {

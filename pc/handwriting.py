@@ -95,7 +95,7 @@ class WindowsRecognizer:
 
 
 def make_recognizer():
-    """(recognizer or None, why not). Never raises: a missing engine only greys out Writing."""
+    """(recognizer or None, why not). Never raises: a missing engine only greys out Handwriting."""
     if sys.platform == "win32":
         try:
             r = WindowsRecognizer()
