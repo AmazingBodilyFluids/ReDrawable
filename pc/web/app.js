@@ -689,8 +689,9 @@ const Hybrid = {
     }
     // the front light: a strip on the right edge, the media column's mirror; on the tablet a finger
     // swiping up or down there sets the light and shows a gauge (nothing is drawn here)
-    const lb = (land ? H - this.TAB - M : rowY - M), lh = this.TAB * this.BAR.length;
-    out.push({ x: W - this.TAB, y: lb - lh, w: this.TAB, h: lh, t: "", n: "light", k: "light" });
+    if (land) out.push({ x: W - this.TAB, y: pad.y, w: this.TAB, h: H - this.TAB - M - pad.y, t: "", n: "light", k: "light" });
+    else { const lb = rowY - M, lh = this.TAB * this.BAR.length;
+      out.push({ x: W - this.TAB, y: lb - lh, w: this.TAB, h: lh, t: "", n: "light", k: "light" }); }
     return { W, H, boxes: out };
   },
   // frame fractions (fx, fy) -> a point on the picture's screen rectangle f. Home draws the turned

@@ -646,7 +646,9 @@ Window {
     // the bottom buttons, upright beside the pad. Fingers only: no pen, no palm (kbPress).
     function kbLightRect() {
         if (!imodeOn || !kb.pad) return null
-        var b = fw > fh ? fh - tabS - kbM : kb.rowY - kbM, h = tabS * kbBar.length
+        // landscape (Ted's drawing, 2026-12-07): the whole strip under the keyboard, down to the bottom buttons
+        if (fw > fh) return {x: fw - tabS, y: kb.pad.y, w: tabS, h: fh - tabS - kbM - kb.pad.y}
+        var b = kb.rowY - kbM, h = tabS * kbBar.length
         return {x: fw - tabS, y: b - h, w: tabS, h: h}
     }
     function kbLightHit(p) {
@@ -657,6 +659,9 @@ Window {
     // hugging the right edge shows the level, and goes again a moment after the finger lifts.
     // The swipe moves the level from where it was: a full swipe over the gauge's height = 0 to 100%.
     property bool lightShown: false
+    property real lightBulge: 64     // the gauge's curve: how far its middle reaches in from the edge
+    property real lightThick: 34     // the gauge's band width (Ted 2026-12-07: the wide crescent)
+    property real lightSpan: 400     // the gauge's height (landscape)
     Timer { id: lightHide; interval: 1200; onTriggered: win.lightShown = false }
     function kbLightSwipe(g, p) {
         var r = kbLightRect()
@@ -2154,24 +2159,30 @@ Window {
             property var r: win.kbLightRect()
             property int lv: win.lightPct
             visible: win.imodeOn && win.lightBar && win.lightShown && r !== null
-            x: r ? r.x : 0; y: r ? r.y : 0; width: r ? r.w : 0; height: r ? r.h : 0
+            // wide enough for the curve and band (may reach left of the touch strip)
+            // landscape: centred between the keyboard's last row and the bottom edge (Ted's drawing)
+            property real gTop: win.fw > win.fh ? win.kb.ky + 5 * win.kb.rh : (r ? r.y : 0)
+            x: win.fw - width; y: gTop; width: Math.max(win.tabS, win.lightBulge + win.lightThick + 8)
+            height: win.fw > win.fh ? win.fh - gTop : (r ? r.h : 0)
             onLvChanged: requestPaint()
+            onWidthChanged: requestPaint()
             onVisibleChanged: requestPaint()
             onPaint: {
                 var c = getContext("2d")
                 c.clearRect(0, 0, width, height)
                 // an arc of a circle whose centre lies beyond the right edge: it bulges in from the edge
-                var bulge = 46, chord = height - 16, R = (chord * chord / 4 + bulge * bulge) / (2 * bulge)
-                var cx = width - 8 - bulge + R, cy = height / 2, th = Math.asin(chord / 2 / R)
+                // its ends run into the right edge, so the band hugs the side (Ted's drawing)
+                var bulge = win.lightBulge, chord = Math.min(win.lightSpan, height - 40), R = (chord * chord / 4 + bulge * bulge) / (2 * bulge)
+                var cx = width - bulge + R, cy = height / 2, th = Math.asin(chord / 2 / R)
                 var n = 10, step = 2 * th / n, gap = 0.012, on = Math.round(Math.max(0, lv) / 10)
                 c.lineCap = "butt"
                 for (var i = 0; i < n; i++) {   // i = 0 at the bottom
                     var a0 = Math.PI - th + i * step + gap, a1 = Math.PI - th + (i + 1) * step - gap
                     c.beginPath(); c.arc(cx, cy, R, a0, a1, false)
-                    c.lineWidth = 18; c.strokeStyle = "black"; c.stroke()
+                    c.lineWidth = win.lightThick; c.strokeStyle = "black"; c.stroke()
                     if (i >= on) {   // an empty section: outline only
                         c.beginPath(); c.arc(cx, cy, R, a0 + 0.004, a1 - 0.004, false)
-                        c.lineWidth = 12; c.strokeStyle = "white"; c.stroke()
+                        c.lineWidth = win.lightThick - 6; c.strokeStyle = "white"; c.stroke()
                     }
                 }
             }
