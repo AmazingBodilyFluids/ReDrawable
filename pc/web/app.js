@@ -539,7 +539,7 @@ function monitorNow() {
 }
 function ratiosHtml() {
   // upright Hybrid: the area's shape as the tablet is held
-  const up = hybridCfg() && !!S.cfg.kb_turn, fit = fitNow();
+  const up = hybridCfg() && Hybrid.turned(), fit = fitNow();
   const m = monitorNow(), A = up ? 1 / areaAspect(S.cfg.area) : areaAspect(S.cfg.area), D = m ? m.w / m.h : A;
   let out = `<span><b>active area</b> ${ratioText(A)}</span>` + (m ? `<span><b>display</b> ${ratioText(D)} · ${m.w} × ${m.h}</span>` : "");
   if (Math.abs(A / D - 1) < 0.015) return out + "<span>same shape: nothing cut off or stretched</span>";
@@ -647,7 +647,7 @@ const Hybrid = {
   // the picture shows the keyboard in hybrid, except where the drawing area is being set up (Mask, Tracing)
   // ...and always on the Hybrid tab, whatever mode the tablet is in: stickers and top-row keys are set there
   on() { return !!S && (view === "panel" ? peTab === "hybrid" : S.cfg.input_mode === "hybrid"); },
-  turned() { return !!S.cfg.kb_turn; },
+  turned() { return false; },   // Hybrid follows the screen's own orientation (0.16.0: no rotate button)
   // every box in the tablet's own pixels of the (turned) frame: {x, y, w, h, t: label, n: key name, k: kind}
   layout() {
     const turned = this.turned(), [VW, VH] = S.view || [2160, 1620], W = turned ? VH : VW, H = turned ? VW : VH, M = this.M;
@@ -674,19 +674,22 @@ const Hybrid = {
     out.push({ x: W - this.TAB, y: H - this.TAB, w: this.TAB, h: this.TAB, t: "⌨", n: "mode", k: "bar" });
     out.push({ x: W - 3 * this.TAB, y: H - this.TAB, w: this.TAB, h: this.TAB, t: S.cfg.swipe_type === false ? "~̸" : "~", n: "swipe", k: "bar" });
     out.push({ x: W - 4 * this.TAB, y: H - this.TAB, w: this.TAB, h: this.TAB, t: S.cfg.kb_ink ? "✎" : "✎̸", n: "ink", k: "bar" });
-    out.push({ x: W - 6 * this.TAB, y: H - this.TAB, w: this.TAB, h: this.TAB, t: "⟳", n: "rotate", k: "bar" });
-    out.push({ x: W - 5 * this.TAB, y: H - this.TAB, w: this.TAB, h: this.TAB, t: S.cfg.hw_write ? "✍" : "✍̸", n: "write", k: "bar" });
+    if (S.cfg.hw_enabled)   // handwriting is experimental: its button only shows once it is switched on
+      out.push({ x: W - 5 * this.TAB, y: H - this.TAB, w: this.TAB, h: this.TAB, t: S.cfg.hw_write ? "✍" : "✍̸", n: "write", k: "bar" });
     let pad;
     if (land) { const py = ky + 5 * rh + M, pw = Math.min(W * 0.5, 1100); pad = { x: (W - pw) / 2, y: py, w: pw, h: H - M - py }; }
-    else pad = { x: this.TAB, y: M, w: W - this.TAB - M, h: rowY - 2 * M };
+    else pad = { x: this.TAB, y: M, w: W - 2 * this.TAB, h: rowY - 2 * M };   // media column left, light bar right
     pad.h -= this.PAD_BTN;   // the left and right mouse buttons, under the pad (held while a finger rests there)
     out.push(Object.assign(pad, { t: "", n: "pad", k: "pad" }));
     out.push({ x: pad.x, y: pad.y + pad.h, w: pad.w / 2, h: this.PAD_BTN, t: "", n: "padleft", k: "pbtn" });
     out.push({ x: pad.x + pad.w / 2, y: pad.y + pad.h, w: pad.w / 2, h: this.PAD_BTN, t: "", n: "padright", k: "pbtn" });
     if (land) {  // stickers: the space either side of the pad (left of it the media column, right the bottom buttons)
       out.push({ x: this.TAB + M, y: pad.y, w: pad.x - M - (this.TAB + M), h: pad.h + this.PAD_BTN, t: "", n: "left", k: "sticker" });
-      out.push({ x: pad.x + pad.w + M, y: pad.y, w: W - M - (pad.x + pad.w + M), h: H - this.TAB - M - pad.y, t: "", n: "right", k: "sticker" });
+      out.push({ x: pad.x + pad.w + M, y: pad.y, w: W - this.TAB - M - (pad.x + pad.w + M), h: H - this.TAB - M - pad.y, t: "", n: "right", k: "sticker" });
     }
+    // the front light: a bar on the right edge, the media column's mirror (fingers only, on the tablet)
+    const lb = (land ? H - this.TAB - M : rowY - M), lh = this.TAB * this.BAR.length;
+    out.push({ x: W - this.TAB, y: lb - lh, w: this.TAB, h: lh, t: "", n: "light", k: "light" });
     return { W, H, boxes: out };
   },
   // frame fractions (fx, fy) -> a point on the picture's screen rectangle f. Home draws the turned
@@ -727,6 +730,14 @@ const Hybrid = {
     ctx.save(); ctx.translate(x + w / 2, y + h / 2);
     if (r) ctx.rotate(Math.PI / 2);
     ctx.drawImage(im, -dw / 2, -dh / 2, dw, dh); ctx.restore();
+  },
+  drawLight(ctx, f, L, b) {  // as on the tablet: a slim outlined bar, filled from the bottom to the level
+    const bar = { x: b.x + b.w / 2 - 18, y: b.y + 10, w: 36, h: b.h - 20 }, lv = Math.max(0, Math.min(100, +S.light || 0)) / 100;
+    const s = f.w / (this.rot(f) ? L.H : L.W), [x, y, w, h] = this.box(f, L, bar);
+    ctx.lineWidth = Math.max(1, 2.5 * s); ctx.strokeStyle = "#111"; ctx.fillStyle = "#111";
+    roundRect(ctx, x, y, w, h, 18 * s); ctx.stroke();
+    const [fx, fy, fw, fh] = this.box(f, L, { ...bar, y: bar.y + bar.h * (1 - lv), h: bar.h * lv });
+    if (lv > 0) { roundRect(ctx, fx, fy, fw, fh, 18 * s); ctx.fill(); }
   },
   // a JPEG / PNG / SVG file -> a PNG no bigger than the tablet's sticker space, colour and transparency kept
   pickSticker(side) {
@@ -791,6 +802,7 @@ const Hybrid = {
     ctx.textAlign = "center"; ctx.textBaseline = "middle";
     for (const b of L.boxes) {
       if (b.k === "sticker") { if (!lit) this.drawSticker(ctx, f, L, b); continue; }
+      if (b.k === "light") { if (!lit && S.light != null) this.drawLight(ctx, f, L, b); continue; }
       if (lit && !(b.k !== "pad" && lit.includes(b.n))) continue;
       if (b.k === "pbtn" && !lit) continue;   // drawn with the pad: one outline, as on the tablet
       // the pad's outline takes in its two buttons; a held button is a black block inside its half
@@ -829,11 +841,13 @@ const Hybrid = {
 const HW_WHY = { none: "No handwriting language installed", missing: "Handwriting engine missing from this copy",
   platform: "No handwriting engine on this system yet", starting: "Starting…" };
 function renderHw() {
-  const hw = S.hw || { why: "starting", langs: [] }, ok = !hw.why;
-  $("#hwState").textContent = ok ? "" : HW_WHY[hw.why] || "Off";
-  $(".hwOff").hidden = ok;
+  const hw = S.hw || { why: "starting", langs: [] }, on = !!S.cfg.hw_enabled, ok = !hw.why && on;
+  $("#hwState").textContent = on && hw.why ? HW_WHY[hw.why] || "Off" : "";
+  $(".hwOff").hidden = !on || !hw.why;
   $("#hwAdd").hidden = hw.why !== "none" || S.os !== "windows";
-  for (const el of $$("#hwPane [data-key]")) el.closest(".opt, .range-row").classList.toggle("is-off", !ok);
+  // experimental (Ted, 2026-12-07): everything under the switch is dimmed until it is on
+  for (const el of $$("#hwPane [data-key]"))
+    if (el.dataset.key !== "hw_enabled") el.closest(".opt, .range-row").classList.toggle("is-off", !ok);
   const sel = $("#hwLang"), want = ["", ...hw.langs].join("|");
   if (sel.dataset.have !== want) {
     sel.dataset.have = want;
@@ -844,7 +858,7 @@ function renderHw() {
   }
   $("#hwPauseV").textContent = ((S.cfg.hw_pause_ms || 800) / 1000).toFixed(1) + " s";
   const st = hw.stats;
-  $("#hwLast").textContent = st && st.words ? `${st.words} words written · last read in ${st.ms} ms` : "";
+  $("#hwLast").textContent = on && st && st.words ? `${st.words} words written · last read in ${st.ms} ms` : "";
 }
 $("#hwAdd").addEventListener("click", () => api().hw_settings());
 

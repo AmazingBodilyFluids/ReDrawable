@@ -35,9 +35,9 @@ Preset: Three-finger swipe for undo and redo, two fingers to pan and pinch to zo
 
 ### Hybrid mode: keyboard and touchpad
 
-Tap the mode tab at the tablet's bottom right and the screen becomes a full keyboard with a touchpad, while the pen keeps working as a pen over the whole screen. Landscape puts the touchpad under the keys like a laptop; the rotate button turns it upright. The touchpad has left and right buttons, two-finger scroll or canvas drag, pinch to zoom and three- and four-finger gestures. The top row's F-keys can send your own shortcuts, and you can swipe across the letters to type whole words (English).
+Tap the mode tab at the tablet's bottom right and the screen becomes a full keyboard with a touchpad, while the pen keeps working as a pen over the whole screen. It follows the tablet screen's orientation: landscape puts the touchpad under the keys like a laptop, upright puts it above them. A bar on the right edge sets the front light. The touchpad has left and right buttons, two-finger scroll or canvas drag, pinch to zoom and three- and four-finger gestures. The top row's F-keys can send your own shortcuts, and you can swipe across the letters to type whole words (English).
 
-On Windows you can also **write by hand**: write on the touchpad (or anywhere, with the write toggle) and the PC types the words into whatever has focus. Recognition runs offline, on Windows' own handwriting engines.
+On Windows you can also **write by hand** (experimental, switched on under *Panel & gestures → Hybrid*): write on the touchpad (or anywhere, with the write toggle) and the PC types the words into whatever has focus. Recognition runs offline, on Windows' own handwriting engines.
 
 
 ### Paper patterns

@@ -240,12 +240,14 @@
               <label class="switch"><input type="checkbox" data-key="kb_ink"><span class="track"></span></label></div>
           </div>
           <div class="pane pe-hybrid" hidden id="hwPane">
-            <div class="pane-title" data-tip="Write with the pen and the PC types it into whatever has focus. Recognition runs on this PC, offline. The ink is never saved.">Handwriting</div>
+            <div class="pane-title" data-tip="Write with the pen and the PC types it into whatever has focus. Recognition runs on this PC, offline. The ink is never saved.">Handwriting <span class="exp">experimental</span></div>
+            <div class="opt"><div class="tx" data-tip="Experimental. Off: the pen is always the pen, and the tablet shows no write button."><div class="t1">Use handwriting</div></div>
+              <label class="switch"><input type="checkbox" data-key="hw_enabled"><span class="track"></span></label></div>
             <div class="opt hwOff"><div class="tx"><div class="t1" id="hwState"></div></div>
               <button class="btn" id="hwAdd" data-tip="Windows Settings, Language: pick a language, Language options, Handwriting.">Add languages…</button></div>
             <div class="opt"><div class="tx" data-tip="Pen on the touchpad: writes text, or works as the pen. Fingers on the pad stay a touchpad either way."><div class="t1">Pen on pad</div></div>
               <div class="seg" data-key="hw_pad"><button data-v="pen">Pen</button><button data-v="write">Write</button></div></div>
-            <div class="opt"><div class="tx" data-tip="The pen writes text anywhere on the Hybrid screen, over the keys too. Also on the tablet: the button right of rotate."><div class="t1">Write anywhere</div></div>
+            <div class="opt"><div class="tx" data-tip="The pen writes text anywhere on the Hybrid screen, over the keys too. Also on the tablet: the write button in the bottom row."><div class="t1">Write anywhere</div></div>
               <label class="switch"><input type="checkbox" data-key="hw_write"><span class="track"></span></label></div>
             <div class="opt"><div class="tx" data-tip="Handwriting languages installed in Windows. Default: Windows' own choice."><div class="t1">Language</div></div>
               <select class="input" data-key="hw_lang" id="hwLang" style="width:220px"></select></div>

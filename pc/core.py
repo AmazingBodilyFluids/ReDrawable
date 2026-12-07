@@ -81,6 +81,7 @@ DEFAULTS = {
     "pad_gestures": "mixed",       # touchpad gestures: mixed (3 fingers undo/redo, 4 Windows) | drawing | windows
     # handwriting (Hybrid): the pen on the touchpad writes text (pen | write); hw_write = the Write
     # toggle in the bottom row: the pen writes anywhere on the Hybrid screen
+    "hw_enabled": False,           # handwriting (experimental, Ted 2026-12-07): off until switched on
     "hw_pad": "write", "hw_write": False,
     "hw_lang": "",                 # Windows handwriting engine by name; "" = Windows' default
     "hw_pause_ms": 800,            # the pen rests this long before the words are typed
@@ -1324,7 +1325,7 @@ class Engine:
                 val = max(0.2, min(3.0, float(val)))
             if key == "hw_pad" and val not in ("pen", "write"):
                 val = "write"
-            if key in ("hw_write", "hw_gestures", "hw_space"):
+            if key in ("hw_enabled", "hw_write", "hw_gestures", "hw_space"):
                 val = bool(val)
             if key == "hw_pause_ms":
                 val = max(300, min(2500, int(val)))
@@ -1389,7 +1390,7 @@ class Engine:
                    "paper", "paper_mm", "trace_file", "trace_opacity", "trace_scale", "trace_x", "trace_y",
                    "trace_adjust", "mask_on", "mask_invert", "mask_panel", "mask_strip_open",
                    "trace_panel", "trace_side", "trace_strip_open", "trace_show",
-                   "taps", "input_mode", "kb_top", "swipe_type", "kb_highlight", "kb_ink", "hw_pad", "hw_write"):
+                   "taps", "input_mode", "kb_top", "swipe_type", "kb_highlight", "kb_ink", "hw_enabled", "hw_pad", "hw_write"):
             self.sync_companion()
         if key in ("cable_switch", "wifi"):
             self.companion.send(f"linger {self.linger_s()}")
@@ -2140,15 +2141,7 @@ class Engine:
             return
         if name == "imode" and arg in INPUT_MODES:  # the tablet's mode tab
             self.set("input_mode", arg)
-        elif name == "kbturn":  # the rotate button on the keyboard / touchpad screens
-            if self.touchpad:
-                self.touchpad.mute()
-                self.touchpad.release_holds()
-            self.keys.release_all()
-            with self.lock:
-                self.cfg["kb_turn"] = arg == "1"
-                self.save()
-            self.refresh_mapper()  # the pen follows the turn: up as the tablet is held is up on the display
+        elif name == "kbturn":  # the rotate button is gone (Ted, 2026-12-07): Hybrid follows the screen's orientation
             return
         elif name == "kbhl":  # the key-highlight toggle next to the mode tab
             with self.lock:
@@ -2412,9 +2405,10 @@ class Engine:
         self.changed()
 
     def kb_turned(self):
-        """Hybrid upright: the keyboard and touchpad are drawn a quarter turn against the tablet
-        screen, and the tablet is held that way."""
-        return self.hybrid() and bool(self.cfg.get("kb_turn"))
+        """Hybrid turned a quarter against the tablet screen. Never since 0.16.0 (Ted, 2026-12-07): Hybrid
+        follows the screen's own orientation (companion_rot), so an upright keyboard needs the tablet
+        set upright. The turned code paths stay for that reason only."""
+        return False
 
     def build_mapper(self, absinfo):
         cal = self.calibration or {}
@@ -3017,7 +3011,7 @@ class Engine:
             return
         self.refresh_mapper()  # the panel's share of the tablet depends on mode and rotation
         c.send(f"rot {self.companion_rotation()}")
-        c.send(f"imode {self.cfg.get('input_mode', 'tablet')} {int(bool(self.cfg.get('kb_turn')))} {int(bool(self.cfg.get('kb_highlight')))} {int(bool(self.cfg.get('swipe_type', True)))} {int(bool(self.cfg.get('kb_ink')))} {int(self.hw_on('all'))} {int(self.hw_on('pad'))}")
+        c.send(f"imode {self.cfg.get('input_mode', 'tablet')} {int(self.kb_turned())} {int(bool(self.cfg.get('kb_highlight')))} {int(bool(self.cfg.get('swipe_type', True)))} {int(bool(self.cfg.get('kb_ink')))} {int(self.hw_on('all'))} {int(self.hw_on('pad'))} {int(bool(self.cfg.get('hw_enabled')))}")
         c.send("kbtop " + json.dumps(kb_top_labels(self.cfg.get("kb_top"))))
         self.push_stickers()
         shown = self.panel_shown()
@@ -3279,7 +3273,7 @@ class Engine:
 
     def hw_on(self, which):
         """Handwriting in use: "pad" (pen on the pad writes), "all" (the Write toggle) or "any"."""
-        if self.scribe is None or not self.hybrid():
+        if self.scribe is None or not self.hybrid() or not self.cfg.get("hw_enabled"):
             return False
         pad, allw = self.cfg.get("hw_pad", "write") == "write", bool(self.cfg.get("hw_write"))
         return {"pad": pad, "all": allw}.get(which, pad or allw)

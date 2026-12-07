@@ -60,7 +60,7 @@ class Layout(unittest.TestCase):
     def test_upright_pad_is_above_the_keys(self):
         x, y, w, h = handwriting.pad_rect(1620, 2160)
         self.assertEqual((x, y), (84, 20))
-        self.assertEqual(w, 1620 - 84 - 20)
+        self.assertEqual(w, 1620 - 2 * 84)   # the media column left, the light bar right
         self.assertGreater(h, 600)
 
 
@@ -208,7 +208,7 @@ def pen(u, v, down=True, pressure=2000, rubber=False):
 
 class Routing(unittest.TestCase):
     def engine(self, **cfg):
-        e = bare_engine({"input_mode": "hybrid", **cfg})
+        e = bare_engine({"input_mode": "hybrid", "hw_enabled": True, **cfg})
         e.mapper = FakeMapper()
         e.lock = threading.RLock()
         e.scribe = handwriting.Scribe(Out(), recognize=lambda s: [["x"]], threaded=False)
@@ -249,6 +249,13 @@ class Routing(unittest.TestCase):
         e.cfg["hw_write"] = False
         e.scribe.lift()
         self.assertFalse(e.hw_route(pen(0.5, 0.85)))          # pad is a pen now
+
+    def test_handwriting_is_off_until_switched_on(self):
+        # Ted, 2026-12-07: "mark handwriting section as experimental and turned off ... by default"
+        self.assertFalse(core.DEFAULTS["hw_enabled"])
+        e = self.engine(hw_enabled=False, hw_write=True)
+        self.assertFalse(e.hw_on("any"))
+        self.assertFalse(e.hw_route(pen(0.5, 0.85)))
 
     def test_tablet_mode_and_no_engine_never_write(self):
         e = self.engine(input_mode="tablet")

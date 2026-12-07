@@ -464,7 +464,7 @@ Window {
             imode = im; kbTurn = a[1] === "1"; kbHi = a[2] === "1"; kbSwipe = a[3] !== "0"; kbInk = ki
             var hw = a[5] === "1", hp = a[6] === "1"
             if (im !== "hybrid" || (!hw && !hp)) hwReset()
-            kbWrite = hw; hwPad = hp
+            kbWrite = hw; hwPad = hp; hwFeature = a[7] === "1"
         }
         else if (c === "hwclear") hwClear(parseInt(a[0]))
     }
@@ -562,6 +562,8 @@ Window {
     // side -> size against its space (1 = fits it). Above 1 it grows about the space's centre over the
     // keys and pad (Ted): drawn on top, but touches still go to the keys and pad under it
     property var stickerScale: ({})
+    // Content-mode areas from main.cpp, one per sticker (empty off the tablet or if the class is missing)
+    property var stickerModeItems: []
     onStickersChanged: refreshScreen()     // one Content-mode pass, so colour reaches the panel
     property bool kbSwipe: true            // swipe typing on (the toggle left of the highlight one)
     property bool kbInk: false             // Hybrid shows the pen's strokes (the toggle left of that one; Ted)
@@ -570,6 +572,7 @@ Window {
     // recognizer and sends "hwclear N" once the oldest N strokes are typed. A stroke that begins in
     // the writing area stays handwriting until the pen lifts, as on the PC.
     property bool kbWrite: false
+    property bool hwFeature: false    // handwriting switched on in the app (experimental): only then the write button shows
     property bool hwPad: false
     property var hwStroke: null
     property var hwLast: null
@@ -629,9 +632,28 @@ Window {
         if (p.x >= fw - 2 * tabS && p.x < fw - tabS) return "hilite"
         if (p.x >= fw - 3 * tabS && p.x < fw - 2 * tabS) return "swipe"
         if (p.x >= fw - 4 * tabS && p.x < fw - 3 * tabS) return "ink"
-        if (p.x >= fw - 6 * tabS && p.x < fw - 5 * tabS) return "rotate"
-        if (p.x >= fw - 5 * tabS && p.x < fw - 4 * tabS) return "write"
+        if (hwFeature && p.x >= fw - 5 * tabS && p.x < fw - 4 * tabS) return "write"
         return ""
+    }
+    // the front light bar (Ted, 2026-12-07): the right edge, mirroring the media column; landscape above
+    // the bottom buttons, upright beside the pad. Fingers only: no pen, no palm (kbPress).
+    function kbLightRect() {
+        if (!imodeOn || !kb.pad) return null
+        var b = fw > fh ? fh - tabS - kbM : kb.rowY - kbM, h = tabS * kbBar.length
+        return {x: fw - tabS, y: b - h, w: tabS, h: h}
+    }
+    function kbLightHit(p) {
+        var r = kbLightRect()
+        return lightBar && r !== null && p.x >= r.x && p.x < r.x + r.w && p.y >= r.y && p.y < r.y + r.h
+    }
+    function kbLightAt(p) {   // bottom = off, top = full, in tens
+        var r = kbLightRect()
+        if (!r) return
+        var f = (r.y + r.h - 10 - p.y) / Math.max(1, r.h - 20)
+        var pct = Math.max(0, Math.min(10, Math.round(f * 10))) * 10
+        if (pct === lightPct) return
+        lightPct = pct
+        console.warn("LIGHT:" + pct)   // main.cpp sets the light itself and tells the PC
     }
     function kbMediaY() {  // top of the media column: landscape down to the bottom edge, upright down to the pad's foot
         return (fw > fh ? fh : kb.rowY - kbM) - tabS * kbBar.length
@@ -726,7 +748,7 @@ Window {
         if (land) { var py = ky + 5 * rh + M, pw = Math.min(W * 0.5, 1100); pad = {x: (W - pw) / 2, y: py, w: pw, h: H - M - py} }
         else {  // upright (Ted): the top row sits on the keys, the pad takes everything above
             rowY = ky - kbRowH
-            pad = {x: tabS, y: M, w: W - tabS - M, h: rowY - 2 * M}   // the media column keeps the left edge
+            pad = {x: tabS, y: M, w: W - 2 * tabS, h: rowY - 2 * M}   // the media column keeps the left edge, the light bar the right
         }
         // the left and right mouse buttons (Ted): a strip under the pad, held while a finger rests on it
         pad.h -= kbPadBtnH
@@ -737,7 +759,7 @@ Window {
         var sl = null, sr = null
         if (land) {
             sl = {x: tabS + M, y: pad.y, w: pad.x - M - (tabS + M), h: pad.h + kbPadBtnH}
-            sr = {x: pad.x + pad.w + M, y: pad.y, w: W - M - (pad.x + pad.w + M), h: H - tabS - M - pad.y}
+            sr = {x: pad.x + pad.w + M, y: pad.y, w: W - tabS - M - (pad.x + pad.w + M), h: H - tabS - M - pad.y}
         }
         return {keys: keys, pad: pad, pbl: pbl, pbr: pbr, rowY: rowY, kx: M, ky: ky, u: u, rh: rh, sl: sl, sr: sr}
     }
@@ -810,10 +832,10 @@ Window {
             if (inPad(p)) { padPalms++; sendPad() }
             return
         }
+        if (!pen && kbLightHit(p)) { t[id] = {light: true}; kbTouch = t; kbLightAt(p); return }
         var b = kbBarAt(p)
         if (b !== "") {
             t[id] = {bar: b}; kbTouch = t
-            if (b === "rotate") rotDown(id)
             if (b === "volumeup" || b === "volumedown") {  // volume: a step now, then more while held (Ted)
                 act("keytap " + b); kbRepeatKey = -1; kbRepeatBar = b; kbRepeatTimer.interval = 400; kbRepeatTimer.restart()
             }
@@ -842,6 +864,7 @@ Window {
     }
     function kbMove(id, p) {
         var g = kbTouch[id]
+        if (g && g.light) { kbLightAt(p); return }
         if (g && g.pad) { var pp = padPts; pp[id] = p; padPts = pp; sendPad() }
         // swipe typing: a finger that leaves a letter key by half a key width is spelling a word
         if (g && g.k !== undefined && g.k >= 0 && g.k < kb.keys.length) {
@@ -861,14 +884,11 @@ Window {
         delete t[id]; kbTouch = t
         if (!g) return
         if (g.pbtn !== undefined) { padBtnAdd(g.pbtn, -1); return }
+        if (g.light) return
         if (g.palm) { if (padPalms > 0 && inPad(p)) { padPalms--; sendPad() } return }
         if (g.bar !== undefined) {
             if (kbRepeatBar === g.bar) { kbRepeatTimer.stop(); kbRepeatBar = "" }
             if (g.bar === "volumeup" || g.bar === "volumedown") return   // already stepped while down
-            if (g.bar === "rotate") {
-                if (rotUp(id) && kbBarAt(p) === "rotate") { kbReset(); kbTurn = !kbTurn; act("kbturn " + (kbTurn ? 1 : 0)) }
-                return
-            }
             if (kbBarAt(p) === g.bar) {
                 if (g.bar === "hilite") { kbHi = !kbHi; act("kbhl " + (kbHi ? 1 : 0)); say(kbHi ? "Key highlight on" : "Key highlight off") }
                 else if (g.bar === "swipe") { kbSwipe = !kbSwipe; act("kbswipe " + (kbSwipe ? 1 : 0)); say(kbSwipe ? "Swipe typing on" : "Swipe typing off") }
@@ -2059,6 +2079,18 @@ Window {
                     x: r ? r.x + r.w * (1 - k) / 2 : 0; y: r ? r.y + r.h * (1 - k) / 2 : 0
                     width: r ? r.w * k : 0; height: r ? r.h * k : 0
                     source: win.stickers[modelData] ? "file://" + win.stickers[modelData] : ""
+                    // its own e-paper area in Content mode, so the colours stay as the Content pass drew them
+                    property var mi: win.stickerModeItems.length > index ? win.stickerModeItems[index] : null
+                    function fitMode() {
+                        if (!mi) return
+                        mi.parent = this
+                        mi.x = 0; mi.y = 0
+                        mi.width = visible ? width : 0; mi.height = visible ? height : 0
+                    }
+                    onMiChanged: fitMode()
+                    onVisibleChanged: fitMode()
+                    onWidthChanged: fitMode()
+                    onHeightChanged: fitMode()
                     fillMode: Image.PreserveAspectFit; smooth: true; cache: false; asynchronous: false
                 }
             }
@@ -2088,19 +2120,32 @@ Window {
 
         // ------------------------------------------------ hybrid's bottom corners: media keys, key-highlight toggle
         Repeater {
-            model: win.imodeOn ? win.kbBar.concat(["hilite", "swipe", "ink", "rotate", "write"]) : []
+            model: win.imodeOn ? win.kbBar.concat(win.hwFeature ? ["hilite", "swipe", "ink", "write"] : ["hilite", "swipe", "ink"]) : []
             Canvas {
                 property string n: modelData
                 property bool hi: n === "swipe" ? win.kbSwipe : n === "ink" ? win.kbInk : n === "write" ? win.kbWrite : win.kbHi
                 onHiChanged: requestPaint()
                 x: n === "hilite" ? win.fw - 2 * win.tabS : n === "swipe" ? win.fw - 3 * win.tabS : n === "ink" ? win.fw - 4 * win.tabS
-                   : n === "write" ? win.fw - 5 * win.tabS : n === "rotate" ? win.fw - 6 * win.tabS : 0
+                   : n === "write" ? win.fw - 5 * win.tabS : 0
                 y: index < win.kbBar.length ? win.kbMediaY() + index * win.tabS : win.fh - win.tabS
                 width: win.tabS; height: win.tabS
-                onPaint: {
-                    if (n === "rotate") win.drawRotateIcon(getContext("2d"), width / 2, height / 2, 50, 2.4)
-                    else win.drawBarIcon(getContext("2d"), n, width / 2, height / 2, hi)
-                }
+                onPaint: win.drawBarIcon(getContext("2d"), n, width / 2, height / 2, hi)
+            }
+        }
+        // ------------------------------------------------ hybrid's front light: a bar on the right edge (fingers only)
+        Item {
+            property var r: win.kbLightRect()
+            visible: win.imodeOn && win.lightBar && r !== null
+            x: r ? r.x : 0; y: r ? r.y : 0; width: r ? r.w : 0; height: r ? r.h : 0
+            Rectangle {   // the outline
+                x: (parent.width - 36) / 2; y: 10; width: 36; height: parent.height - 20; radius: 18
+                color: "white"; border.color: "black"; border.width: 3; antialiasing: false
+            }
+            Rectangle {   // the level, from the bottom
+                property real lv: Math.max(0, Math.min(100, win.lightPct)) / 100
+                visible: lv > 0
+                x: (parent.width - 36) / 2; width: 36; radius: 18; color: "black"; antialiasing: false
+                height: (parent.height - 20) * lv; y: 10 + (parent.height - 20) * (1 - lv)
             }
         }
 

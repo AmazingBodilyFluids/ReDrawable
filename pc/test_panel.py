@@ -669,7 +669,7 @@ class InputModes(unittest.TestCase):
             e.sync_companion()
         except Exception:
             pass  # the bare engine lacks what later lines of the sync need
-        self.assertIn("imode hybrid 0 0 1 1 0 0", sent)                   # mode, turn, highlight, swipe typing, strokes, write all, pad writes
+        self.assertIn("imode hybrid 0 0 1 1 0 0 0", sent)                 # mode, turn, highlight, swipe typing, strokes, write all, pad writes, handwriting on
         e.tablet_action("kbink 0")
         self.assertFalse(e.cfg["kb_ink"])
 
@@ -684,32 +684,17 @@ class InputModes(unittest.TestCase):
             self.assertFalse(e.over_panel(self.pen(p, q)), (p, q))
         self.assertEqual(e.effective_area()[0], e.cfg["area"][0])       # the whole tablet maps to the screen
 
-    def test_rotate_button_is_kept_and_releases_keys(self):
-        e = self.engine(input_mode="hybrid")
-        e.refresh_mapper = lambda: None
-        e.tablet_action("key shift 1")
-        e.tablet_action("kbturn 1")
-        self.assertTrue(e.cfg["kb_turn"])
-        self.assertEqual(e.keys.held, set())
-
-    def test_pen_mapping_follows_the_rotate_button(self):
-        # Ted, 2026-12-05: upright Hybrid still mapped the pen as landscape
-        e = self.engine(input_mode="hybrid", area=[0.1, 0.0, 1.0, 0.8])
+    def test_hybrid_follows_the_screen_orientation(self):
+        # Ted, 2026-12-07: "remove the rotate shortcut - hybrid keyboard mode follows tablet mode orientation"
+        e = self.engine(input_mode="hybrid", area=[0.1, 0.0, 1.0, 0.8], kb_turn=True)   # an old saved turn
         e.monitors, e.calibration, e.pen, e.worker = [(0, 0, 1920, 1080)], None, None, None
         e.save = lambda: None
         e.lock = threading.RLock()
         e.refresh_mapper()
+        self.assertFalse(e.kb_turned())
         self.assertFalse(e.mapper.turn)
         self.assertEqual(e.mapper.area, (0.1, 0.0, 1.0, 0.8))
-        e.tablet_action("kbturn 1")                              # the mapper is rebuilt at once
-        self.assertTrue(e.mapper.turn)
-        # the same rectangle of the glass, in the held frame: x = down the screen, y = 1 - across
-        for got, want in zip(e.mapper.area, (0.0, 0.0, 0.8, 0.9)):
-            self.assertAlmostEqual(got, want)
-        e.tablet_action("kbturn 0")
-        self.assertFalse(e.mapper.turn)
-        e.cfg.update(kb_turn=True, input_mode="tablet")          # the turn belongs to Hybrid only
-        e.refresh_mapper()
+        e.tablet_action("kbturn 1")                              # an old tablet program's button does nothing
         self.assertFalse(e.mapper.turn)
 
     def test_hybrid_has_its_own_fit_and_never_stretches(self):
@@ -723,29 +708,16 @@ class InputModes(unittest.TestCase):
         e.refresh_mapper()
         self.assertEqual(e.mapper.fit, "letterbox")              # landscape Hybrid: whole tablet, not Stretch
         self.assertEqual(e.mapper.used_region(), (0.0, 0.0, 1.0, 1.0))
-        e.tablet_action("kbturn 1")
-        self.assertEqual(e.mapper.fit, "letterbox")              # upright too
-        self.assertEqual(e.mapper.used_region(), (0.0, 0.0, 1.0, 1.0))
         e.cfg["hybrid_fit"] = "stretch"                          # not a choice in Hybrid
         e.refresh_mapper()
         self.assertEqual(e.mapper.fit, "letterbox")
         e.cfg["input_mode"] = "tablet"                           # Tablet mode keeps what was chosen there
         e.refresh_mapper()
         self.assertEqual(e.mapper.fit, "stretch")
-        e.cfg.update(input_mode="hybrid", hybrid_fit="crop")     # Fill, upright: a band across the width
+        e.cfg.update(input_mode="hybrid", hybrid_fit="crop")     # Fill
         e.refresh_mapper()
-        m = e.mapper
-        self.assertTrue(m.turn)
-        self.assertEqual(m.fit, "crop")
-        # the same distance along either edge of the glass (3 wide, 4 tall) is the same distance on the display
-        x0, y0 = 11180 / 2, 15340 / 2
-        a, b, c = m._pq(x0, y0), m._pq(x0 + 11180 / 30, y0), m._pq(x0, y0 + 15340 / 40)
-        along_x = math.hypot((b[0] - a[0]) * 1920, (b[1] - a[1]) * 1080)
-        along_y = math.hypot((c[0] - a[0]) * 1920, (c[1] - a[1]) * 1080)
-        self.assertAlmostEqual(along_x, along_y, places=3)
-        # the whole display is reached from a band across the upright tablet's width
-        for got, want in zip(m.used_region(), (0.0, 0.2891, 1.0, 0.7109)):
-            self.assertAlmostEqual(got, want, places=3)
+        self.assertFalse(e.mapper.turn)
+        self.assertEqual(e.mapper.fit, "crop")
 
 
 class PanelGeometry(unittest.TestCase):

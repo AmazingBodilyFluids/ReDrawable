@@ -417,6 +417,33 @@ static QQuickItem *try_pen_mode_item(QQuickItem *parent) {
     return item;
 }
 
+// More EPScreenModeItems for single areas (the colour stickers), made the same way once the pen
+// mode item has proved the class works on this firmware. QML places and sizes them.
+static QQuickItem *make_area_mode_item(QQuickItem *parent, const char *key) {
+    void *lib = dlopen("/usr/lib/plugins/scenegraph/libqsgepaper.so", RTLD_NOW | RTLD_NOLOAD);
+    if (!lib) return nullptr;
+    using Ctor = void (*)(void *, QQuickItem *);
+    auto ctor = reinterpret_cast<Ctor>(dlsym(lib, "_ZN16EPScreenModeItemC1EP10QQuickItem"));
+    if (!ctor) return nullptr;
+    void *mem = ::operator new(4096);
+    memset(mem, 0, 4096);
+    ctor(mem, parent);
+    auto *item = static_cast<QQuickItem *>(mem);
+    const QMetaObject *mo = item->metaObject();
+    int pi = mo->indexOfProperty("mode");
+    if (strcmp(mo->className(), "EPScreenModeItem") != 0 || pi < 0 || !mo->property(pi).isEnumType()) {
+        item->setVisible(false);
+        return nullptr;
+    }
+    bool ok = false;
+    int v = mo->property(pi).enumerator().keyToValue(key, &ok);
+    if (!ok) { item->setVisible(false); return nullptr; }
+    item->setProperty("mode", v);
+    item->setPosition(QPointF(0, 0));
+    item->setSize(QSizeF(0, 0));
+    return item;
+}
+
 int main(int argc, char **argv) {
     if (argc > 1 && !strcmp(argv[1], "--session")) return session_main(argc, argv);
     // --fifo PATH: commands come from that FIFO instead of stdin (run.sh --hold). Opened for
@@ -492,6 +519,14 @@ int main(int argc, char **argv) {
                             w->setProperty(prop, ok ? v : -1);
                         }
                         w->setProperty("penModeItem", QVariant::fromValue<QObject *>(pm));
+                        // Colour stickers (Ted, 2026-12-07): in Hybrid the screen runs in Mono, which
+                        // redraws a colour picture washed out after the Content pass showed it well. One
+                        // Content-mode area per sticker keeps them in Content mode.
+                        QVariantList areas;
+                        for (int i = 0; i < 2; i++)
+                            if (QQuickItem *a = make_area_mode_item(ink, "Content")) areas << QVariant::fromValue<QObject *>(a);
+                        fprintf(stderr, "companion: sticker areas: %d\n", int(areas.size()));
+                        w->setProperty("stickerModeItems", areas);
                     }
                 } else fprintf(stderr, "companion: pen mode: ink item missing\n");
             }, Qt::QueuedConnection);

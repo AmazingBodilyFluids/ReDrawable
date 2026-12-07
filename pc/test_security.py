@@ -72,7 +72,7 @@ class KeyGate(unittest.TestCase):
         self.assertEqual(ev, [("left", True), ("left", False)])
 
     def test_held_pad_button_is_let_go_when_the_screen_changes(self):
-        for end in (lambda e: e.tablet_action("kbturn 1"), lambda e: core.Engine.set(e, "input_mode", "tablet"),
+        for end in (lambda e: core.Engine.set(e, "input_mode", "tablet"),
                     lambda e: e.on_disconnected(None)):
             e, ev = self.pad_engine("hybrid")
             e.lock, e.save, e.refresh_mapper, e.sync_companion = threading.RLock(), lambda: None, lambda: None, lambda: None

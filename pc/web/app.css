@@ -521,3 +521,5 @@ html[data-session="wayland"] .no-wayland { display: none !important; }
   45% { opacity:1; transform:translateY(-70px) } 52%,60% { opacity:0; transform:translateY(-70px) }
   62% { opacity:0; transform:translateY(-70px) } 66% { opacity:1; transform:translateY(-70px) } 92% { opacity:1; transform:translateY(0) } 100% { opacity:0; transform:translateY(0) } }
 @media (prefers-reduced-motion: reduce) { .sh-list, .sh-touch { animation:none; } }
+
+.pane-title .exp { margin-left:8px; font-size:10px; letter-spacing:0.08em; color:var(--accent); opacity:0.8; text-transform:uppercase; }

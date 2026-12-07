@@ -45,7 +45,7 @@ def pad_rect(W, H):
         rh = round(u * 1.1)
         ky = H - TAB_S - 8 - 5 * rh
         row_y = ky - KB_ROW_H
-        x, y, w, h = TAB_S, M, W - TAB_S - M, row_y - 2 * M
+        x, y, w, h = TAB_S, M, W - 2 * TAB_S, row_y - 2 * M   # media column left, light bar right
     return x, y, w, max(0.0, h - PAD_BTN_H)
 
 
