@@ -671,7 +671,7 @@ const Hybrid = {
     const my = (land ? H : rowY - M) - this.TAB * this.BAR.length;   // the media column, left edge
     this.BAR.forEach((n, i) => out.push({ x: 0, y: my + i * this.TAB, w: this.TAB, h: this.TAB, t: this.BAR_LABEL[n], n, k: "bar" }));
     out.push({ x: W - 2 * this.TAB, y: H - this.TAB, w: this.TAB, h: this.TAB, t: S.cfg.kb_highlight ? "■" : "A", n: "hilite", k: "bar" });
-    out.push({ x: W - this.TAB, y: H - this.TAB, w: this.TAB, h: this.TAB, t: "⌨", n: "mode", k: "bar" });
+    out.push({ x: W - this.TAB, y: H - this.TAB, w: this.TAB, h: this.TAB, t: "✐", n: "mode", k: "bar" });
     out.push({ x: W - 3 * this.TAB, y: H - this.TAB, w: this.TAB, h: this.TAB, t: S.cfg.swipe_type === false ? "~̸" : "~", n: "swipe", k: "bar" });
     out.push({ x: W - 4 * this.TAB, y: H - this.TAB, w: this.TAB, h: this.TAB, t: S.cfg.kb_ink ? "✎" : "✎̸", n: "ink", k: "bar" });
     if (S.cfg.hw_enabled)   // handwriting is experimental: its button only shows once it is switched on

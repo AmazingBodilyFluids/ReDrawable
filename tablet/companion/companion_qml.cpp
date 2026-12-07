@@ -1028,7 +1028,7 @@ Window {
         }
         c.stroke(); c.restore()
     }
-    function drawModeIcon(c, m, cx, cy, col) {  // tablet = pen, hybrid = keyboard; thin lines like the panel's
+    function drawModeIcon(c, m, cx, cy, col) {  // m = the mode drawn: tablet = pen, hybrid = keyboard; thin lines like the panel's
         c.reset(); c.strokeStyle = col; c.lineWidth = 2.4; c.lineJoin = "round"; c.lineCap = "round"
         c.save(); c.translate(cx, cy); c.scale(1.25, 1.25); c.beginPath()
         if (m === "tablet") { c.moveTo(-14, 14); c.lineTo(10, -10); c.lineTo(16, -4); c.lineTo(-8, 20); c.closePath(); c.moveTo(-18, 22); c.lineTo(-14, 14); c.lineTo(-8, 20); c.closePath() }
@@ -2185,7 +2185,8 @@ Window {
                 anchors.fill: parent
                 property string m: win.imode
                 onMChanged: requestPaint()
-                onPaint: win.drawModeIcon(getContext("2d"), m, width / 2, height / 2, "black")
+                // shows the mode a tap switches TO (Ted, 2026-12-07): keyboard in Tablet mode, pen in Hybrid
+                onPaint: win.drawModeIcon(getContext("2d"), m === "hybrid" ? "tablet" : "hybrid", width / 2, height / 2, "black")
             }
         }
         // ------------------------------------------------ a short message at the bottom edge
