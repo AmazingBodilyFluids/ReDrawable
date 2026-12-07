@@ -1063,6 +1063,7 @@ class Worker(threading.Thread):
 
 class Engine:
     scribe = None        # handwriting (class defaults: tests build engines without __init__)
+    _hw_pass = False     # a pen stroke that began outside the writing area (stays the PC's pen until lift)
     recognizer = None
     hw_why = "starting"
     hw_langs = ()
@@ -3262,12 +3263,17 @@ class Engine:
             else:
                 sc.lift()
             return True
+        if self._hw_pass:  # a stroke that began outside it stays the PC's pen until the pen lifts
+            if down:
+                return False
+            self._hw_pass = False
         if f is None:
             return False
         x, y, W, H = f
         if not self.hw_on("all"):
             px, py, pw, ph = handwriting.pad_rect(W, H)
             if not (px <= x < px + pw and py <= y < py + ph):
+                self._hw_pass = down
                 return False
         if down:
             sc.feed(x, y, s.pressure / pmax, True)

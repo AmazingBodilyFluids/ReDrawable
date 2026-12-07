@@ -230,6 +230,19 @@ class Routing(unittest.TestCase):
         self.assertFalse(e.scribe.writing())
         self.assertFalse(e.hw_route(pen(0.05, 0.1)))          # over the keys: the PC's pen
 
+    def test_a_pen_stroke_from_the_keys_crosses_the_pad_unbroken(self):
+        e = self.engine()
+        W, H = e.hw_size()
+        x, y, w, h = handwriting.pad_rect(W, H)
+        mid = ((x + w / 2) / W, (y + h / 2) / H)
+        self.assertFalse(e.hw_route(pen(0.05, 0.1)))          # lands on the keys: the PC's pen
+        self.assertFalse(e.hw_route(pen(*mid)))               # drags onto the pad: still the PC's pen
+        self.assertFalse(e.scribe.writing())
+        self.assertTrue(e.hw_route(pen(*mid, down=False)))    # lifted over the pad: hovering there
+        self.assertFalse(e._hw_pass)
+        self.assertTrue(e.hw_route(pen(*mid)))                # the next stroke on the pad writes
+        self.assertTrue(e.scribe.writing())
+
     def test_write_toggle_writes_anywhere_and_pen_on_pad_setting(self):
         e = self.engine(hw_write=True, hw_pad="pen")
         self.assertTrue(e.hw_route(pen(0.05, 0.1)))

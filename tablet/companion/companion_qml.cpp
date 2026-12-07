@@ -274,7 +274,7 @@ Window {
     function epMode() {
         if (!penModeItem) return
         // fingers moving the image: the fast animation mode, one clean pass when they lift
-        var m = penDown && (!imodeOn || kbInk || hwStroke) ? modePen : adj ? (modeAnim >= 0 ? modeAnim : modeUI) : epRefreshing ? modeContent
+        var m = (penDown && (!imodeOn || kbInk || hwStroke)) || hwHover ? modePen : adj ? (modeAnim >= 0 ? modeAnim : modeUI) : epRefreshing ? modeContent
               : imodeOn ? (modeMono >= 0 ? modeMono : modeUI) : modePen
         if (m >= 0 && penModeItem.mode !== m) penModeItem.mode = m
     }
@@ -571,16 +571,32 @@ Window {
     property var hwLast: null
     property var hwStrokes: []
     function hwWhere(pv) { return imodeOn && (kbWrite || (hwPad && inPad(toFrame(pv)))) }
-    function hwPen(pv, pressure, touching, eraser) {  // true: the pen is writing (the tablet draws it, the PC types it)
+    // A stroke that began outside the writing area (a PC pen stroke on the keys) stays the PC's
+    // until the pen lifts, even when it crosses into the touchpad (hwPass; the PC does the same).
+    property bool hwPass: false
+    // The pen hovering over the writing area: switch to the pen waveform before it lands, so the
+    // first segments don't wait for a Mono -> Pen mode change (that showed as lag on the pad).
+    property bool hwHover: false
+    onHwHoverChanged: epMode()
+    function hwPen(pv, pressure, touching, eraser, inRange) {  // true: the pen is writing (the tablet draws it, the PC types it)
         if (!hwStroke) {
-            if (!hwWhere(pv)) return false
-            if (!touching || eraser) return true   // hovering over the writing area
+            if (hwPass) {
+                if (!touching) hwPass = false
+                else return false
+            }
+            if (!inRange || !hwWhere(pv)) {
+                hwHover = false
+                if (touching && inRange) hwPass = true
+                return false
+            }
+            if (!touching || eraser) { hwHover = true; return true }   // hovering over the writing area
             hwStroke = fader.createObject(hwLayer, {}); hwLast = pv; penDown = true
             return true
         }
         if (!touching) {
             var s = hwStrokes; s.push(hwStroke); hwStrokes = s
             hwStroke = null; hwLast = null; penDown = false
+            hwHover = inRange && hwWhere(pv)
             return true
         }
         var dx = pv.x - hwLast.x, dy = pv.y - hwLast.y, len = Math.sqrt(dx * dx + dy * dy)
@@ -598,7 +614,7 @@ Window {
     function hwReset() {
         for (var i = 0; i < hwStrokes.length; i++) hwStrokes[i].destroy()
         if (hwStroke) hwStroke.destroy()
-        hwStrokes = []; hwStroke = null; hwLast = null
+        hwStrokes = []; hwStroke = null; hwLast = null; hwPass = false; hwHover = false
     }
     property var kbDown: ({})              // key index or "t" + top-row index -> fingers on it (for kbHi)
     function kbBarAt(p) {  // the bottom-corner button under p: a media key name, "hilite", or ""
@@ -1106,7 +1122,8 @@ Window {
             if (gMode !== "" && gMode !== "dead") { endGesture(); sendTouch() }  // the pen came back: a hand on the screen is a palm
         }
         var p = view.mapFromItem(win.contentItem, px, py)
-        if (mode === "ink" && imodeOn && hwPen(p, pressure, touching, eraser)) { endStroke(); return }   // handwriting
+        if (hwHover && !(mode === "ink" && imodeOn)) hwHover = false
+        if (mode === "ink" && imodeOn && hwPen(p, pressure, touching, eraser, inRange)) { endStroke(); return }   // handwriting
         if (mode === "ink" && imodePen(p, touching)) { endStroke(); penDown = false; return }
         if (mode === "ink" && imodeOn) { inkPen(p, pressure, touching, eraser); return }   // Hybrid: strokes only, no panels under the pen
         if (anyHover && mode === "ink") peekPen(p, touching, inRange)
