@@ -335,8 +335,11 @@ class Api:
             return {"url": f"data:{mime};base64," + base64.b64encode(f.read()).decode("ascii"),
                     "name": os.path.basename(path)}
 
-    def set_sticker(self, side, data_url):
-        return self._engine.set_sticker(side, data_url)
+    def set_sticker(self, side, data_url, src_url=None, fx=None):
+        return self._engine.set_sticker(side, data_url, src_url, fx)
+
+    def sticker_source(self, side):
+        return self._engine.sticker_source(side)
 
     def clear_sticker(self, side):
         self._engine.clear_sticker(side)

@@ -77,6 +77,7 @@ DEFAULTS = {
     "swipe_type": True,            # hybrid keyboard: a finger sliding across the letters types a word
     "kb_top": {},                  # hybrid top row: F-keys replaced by shortcuts (clean_kb_top)
     "stickers": {},                # hybrid, landscape: side ("left"/"right") -> version of sticker-<side>.png
+    "sticker_fx": {},              # side -> {"contrast": %, "saturation": %} (100 = as picked); the page applies them
     "pad_gestures": "mixed",       # touchpad gestures: mixed (3 fingers undo/redo, 4 Windows) | drawing | windows
     # handwriting (Hybrid): the pen on the touchpad writes text (pen | write); hw_write = the Write
     # toggle in the bottom row: the pen writes anywhere on the Hybrid screen
@@ -1831,18 +1832,52 @@ class Engine:
     def sticker_path(self, side):
         return os.path.join(os.path.dirname(rt.CONFIG_PATH), f"sticker-{side}.png")
 
-    def set_sticker(self, side, data_url):
-        if side not in self.STICKER_SIDES or not str(data_url).startswith("data:image/png;base64,"):
-            return False
+    def sticker_src_path(self, side):
+        return os.path.join(os.path.dirname(rt.CONFIG_PATH), f"sticker-{side}-src.png")
+
+    @staticmethod
+    def _png(data_url):
+        if not str(data_url).startswith("data:image/png;base64,"):
+            return None
         raw = base64.b64decode(str(data_url).split(",", 1)[1])
-        if not raw.startswith(b"\x89PNG") or len(raw) > 8_000_000:
+        return raw if raw.startswith(b"\x89PNG") and len(raw) <= 8_000_000 else None
+
+    STICKER_FX = {"contrast": (0, 200), "saturation": (0, 200)}
+
+    def set_sticker(self, side, data_url, src_url=None, fx=None):
+        """The sticker as shown (contrast and saturation applied by the page); src_url, when given,
+        is the picture as picked, kept so the sliders always start again from it."""
+        if side not in self.STICKER_SIDES:
             return False
+        raw = self._png(data_url)
+        src = self._png(src_url) if src_url is not None else None
+        if raw is None or (src_url is not None and src is None):
+            return False
+        if src is None and not os.path.exists(self.sticker_src_path(side)):
+            try:  # a sticker from before the sliders: keep it as picked, so changes never pile up
+                with open(self.sticker_path(side), "rb") as f:
+                    src = f.read()
+            except OSError:
+                pass
+        if src is not None:
+            with open(self.sticker_src_path(side), "wb") as f:
+                f.write(src)
         with open(self.sticker_path(side), "wb") as f:
             f.write(raw)
         with self.lock:
             st = dict(self.cfg.get("stickers") or {})
             st[side] = int(time.time() * 1000)
             self.cfg["stickers"] = st
+            if isinstance(fx, dict):
+                all_fx = dict(self.cfg.get("sticker_fx") or {})
+                one = {}
+                for k, (lo, hi) in self.STICKER_FX.items():
+                    try:
+                        one[k] = max(lo, min(hi, int(round(float(fx.get(k, 100))))))
+                    except (TypeError, ValueError):
+                        one[k] = 100
+                all_fx[side] = one
+                self.cfg["sticker_fx"] = all_fx
             self.save()
         self.push_stickers()
         self.changed()
@@ -1853,11 +1888,15 @@ class Engine:
             st = dict(self.cfg.get("stickers") or {})
             st.pop(side, None)
             self.cfg["stickers"] = st
+            fx = dict(self.cfg.get("sticker_fx") or {})
+            fx.pop(side, None)
+            self.cfg["sticker_fx"] = fx
             self.save()
-        try:
-            os.remove(self.sticker_path(side))
-        except OSError:
-            pass
+        for path in (self.sticker_path(side), self.sticker_src_path(side)):
+            try:
+                os.remove(path)
+            except OSError:
+                pass
         self.push_stickers()
         self.changed()
 
@@ -1871,6 +1910,18 @@ class Engine:
             except (OSError, TypeError):
                 pass
         return out
+
+    def sticker_source(self, side):
+        """The picture as picked (a sticker from before the sliders: the sticker itself), or None."""
+        if side not in self.STICKER_SIDES or side not in (self.cfg.get("stickers") or {}):
+            return None
+        for path in (self.sticker_src_path(side), self.sticker_path(side)):
+            try:
+                with open(path, "rb") as f:
+                    return "data:image/png;base64," + base64.b64encode(f.read()).decode("ascii")
+            except OSError:
+                pass
+        return None
 
     def push_stickers(self):
         """Copy each sticker to the tablet (once per version) and tell it where they are."""

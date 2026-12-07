@@ -739,9 +739,47 @@ const Hybrid = {
         const k = Math.min(1, 640 / iw, 900 / ih), cv = document.createElement("canvas");
         cv.width = Math.max(1, Math.round(iw * k)); cv.height = Math.max(1, Math.round(ih * k));
         cv.getContext("2d").drawImage(im, 0, 0, cv.width, cv.height);   // no background: transparent stays transparent
-        api().set_sticker(side, cv.toDataURL("image/png")).then(ok => { if (!ok) toast("Couldn't save the sticker"); refresh(); });
+        const src = cv.toDataURL("image/png"), fx = this.stickerFx(side);
+        api().set_sticker(side, this.adjust(cv, fx), src, fx).then(ok => { if (!ok) toast("Couldn't save the sticker"); refresh(); });
       };
       im.src = got.url;
+    });
+  },
+  stickerFx(side) {  // cfg sticker_fx: side -> {contrast, saturation} in %, 100 = as picked
+    const fx = (S.cfg.sticker_fx || {})[side] || {};
+    return { contrast: fx.contrast ?? 100, saturation: fx.saturation ?? 100 };
+  },
+  // contrast and saturation on the pixels themselves (no canvas filter: WebKitGTK on Linux may lack it);
+  // alpha is left alone, so transparency stays
+  adjust(cv, fx) {
+    const c = fx.contrast / 100, sat = fx.saturation / 100;
+    if (c === 1 && sat === 1) return cv.toDataURL("image/png");
+    const out = document.createElement("canvas");
+    out.width = cv.width; out.height = cv.height;
+    const g = out.getContext("2d");
+    g.drawImage(cv, 0, 0);
+    const img = g.getImageData(0, 0, out.width, out.height), d = img.data;
+    for (let i = 0; i < d.length; i += 4) {
+      const r = d[i], gg = d[i + 1], b = d[i + 2], l = 0.299 * r + 0.587 * gg + 0.114 * b;
+      d[i] = (l + (r - l) * sat - 128) * c + 128;      // Uint8ClampedArray rounds and clamps
+      d[i + 1] = (l + (gg - l) * sat - 128) * c + 128;
+      d[i + 2] = (l + (b - l) * sat - 128) * c + 128;
+    }
+    g.putImageData(img, 0, 0);
+    return out.toDataURL("image/png");
+  },
+  // a slider let go: start again from the picture as picked, apply both values, send it to the tablet
+  restyleSticker(side, fx) {
+    api().sticker_source(side).then(url => {
+      if (!url) return;
+      const im = new Image();
+      im.onload = () => {
+        const cv = document.createElement("canvas");
+        cv.width = im.naturalWidth || im.width; cv.height = im.naturalHeight || im.height;
+        cv.getContext("2d").drawImage(im, 0, 0);
+        api().set_sticker(side, this.adjust(cv, fx), null, fx).then(ok => { if (!ok) toast("Couldn't save the sticker"); refresh(); });
+      };
+      im.src = url;
     });
   },
   draw(ctx, f, lit) {
@@ -1785,6 +1823,14 @@ const Panel = {
     for (const b of $$("[data-unsticker]")) {
       b.disabled = !(S.cfg.stickers || {})[b.dataset.unsticker];
       b.onclick = () => api().clear_sticker(b.dataset.unsticker).then(refresh);
+    }
+    for (const r of $$("[data-fx]")) {  // contrast / saturation for each side's sticker
+      const [side, k] = r.dataset.fx.split(":"), has = !!(S.cfg.stickers || {})[side], v = r.nextElementSibling;
+      r.closest(".range-row").classList.toggle("is-off", !has);
+      if (document.activeElement !== r) r.value = Hybrid.stickerFx(side)[k];
+      v.textContent = r.value + "%"; paintRange(r);
+      r.oninput = () => { v.textContent = r.value + "%"; paintRange(r); };
+      r.onchange = () => Hybrid.restyleSticker(side, { ...Hybrid.stickerFx(side), [k]: +r.value });
     }
   },
 

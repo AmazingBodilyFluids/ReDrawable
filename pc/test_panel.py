@@ -1803,3 +1803,39 @@ class RateBursts(unittest.TestCase):
         b = r.burst()
         self.assertEqual((b["per_read"], b["per_read_max"]), (4, 12))
         self.assertAlmostEqual(b["wait_ms"], 8.0, places=1)
+
+
+class StickerLook(unittest.TestCase):
+    # Ted, 2026-12-07: "add contrast and saturation sliders to stickers options, individual sliders for either side"
+    def setUp(self):
+        import base64, tempfile
+        self.dir = tempfile.mkdtemp()
+        real = rt.CONFIG_PATH
+        rt.CONFIG_PATH = os.path.join(self.dir, "rmtablet.json")
+        self.addCleanup(setattr, rt, "CONFIG_PATH", real)
+        self.png = lambda tag: "data:image/png;base64," + base64.b64encode(b"\x89PNG" + tag).decode()
+        e = self.e = bare_engine({})
+        e.lock, e.save, e.changed, e.push_stickers = threading.RLock(), lambda: None, lambda: None, lambda: None
+
+    def test_the_picked_picture_is_kept_and_each_side_has_its_own_values(self):
+        e = self.e
+        self.assertTrue(e.set_sticker("left", self.png(b"shown"), self.png(b"picked"), {"contrast": 100, "saturation": 100}))
+        self.assertTrue(e.set_sticker("left", self.png(b"grey"), None, {"contrast": 250, "saturation": "x"}))
+        self.assertEqual(e.cfg["sticker_fx"]["left"], {"contrast": 200, "saturation": 100})   # clamped / defaulted
+        self.assertEqual(e.sticker_source("left"), self.png(b"picked"))     # sliders start again from the picked one
+        self.assertEqual(e.sticker_images()["left"], self.png(b"grey"))
+        self.assertTrue(e.set_sticker("right", self.png(b"r"), self.png(b"r"), {"contrast": 50, "saturation": 0}))
+        self.assertEqual(e.cfg["sticker_fx"]["left"]["contrast"], 200)
+        e.clear_sticker("left")
+        self.assertNotIn("left", e.cfg["sticker_fx"])
+        self.assertIsNone(e.sticker_source("left"))
+        self.assertFalse(os.path.exists(e.sticker_src_path("left")))
+
+    def test_a_sticker_from_before_the_sliders_is_its_own_source(self):
+        e = self.e
+        self.assertTrue(e.set_sticker("left", self.png(b"old")))
+        self.assertEqual(e.sticker_source("left"), self.png(b"old"))
+        self.assertTrue(e.set_sticker("left", self.png(b"old-grey"), None, {"saturation": 0}))
+        self.assertTrue(e.set_sticker("left", self.png(b"old-flat"), None, {"contrast": 50}))
+        self.assertEqual(e.sticker_source("left"), self.png(b"old"))       # never the adjusted one
+        self.assertFalse(e.set_sticker("left", self.png(b"x"), "data:image/jpeg;base64,AAAA"))
