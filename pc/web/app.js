@@ -687,7 +687,8 @@ const Hybrid = {
       out.push({ x: this.TAB + M, y: pad.y, w: pad.x - M - (this.TAB + M), h: pad.h + this.PAD_BTN, t: "", n: "left", k: "sticker" });
       out.push({ x: pad.x + pad.w + M, y: pad.y, w: W - this.TAB - M - (pad.x + pad.w + M), h: H - this.TAB - M - pad.y, t: "", n: "right", k: "sticker" });
     }
-    // the front light: a bar on the right edge, the media column's mirror (fingers only, on the tablet)
+    // the front light: a strip on the right edge, the media column's mirror; on the tablet a finger
+    // swiping up or down there sets the light and shows a gauge (nothing is drawn here)
     const lb = (land ? H - this.TAB - M : rowY - M), lh = this.TAB * this.BAR.length;
     out.push({ x: W - this.TAB, y: lb - lh, w: this.TAB, h: lh, t: "", n: "light", k: "light" });
     return { W, H, boxes: out };
@@ -730,14 +731,6 @@ const Hybrid = {
     ctx.save(); ctx.translate(x + w / 2, y + h / 2);
     if (r) ctx.rotate(Math.PI / 2);
     ctx.drawImage(im, -dw / 2, -dh / 2, dw, dh); ctx.restore();
-  },
-  drawLight(ctx, f, L, b) {  // as on the tablet: a slim outlined bar, filled from the bottom to the level
-    const bar = { x: b.x + b.w / 2 - 18, y: b.y + 10, w: 36, h: b.h - 20 }, lv = Math.max(0, Math.min(100, +S.light || 0)) / 100;
-    const s = f.w / (this.rot(f) ? L.H : L.W), [x, y, w, h] = this.box(f, L, bar);
-    ctx.lineWidth = Math.max(1, 2.5 * s); ctx.strokeStyle = "#111"; ctx.fillStyle = "#111";
-    roundRect(ctx, x, y, w, h, 18 * s); ctx.stroke();
-    const [fx, fy, fw, fh] = this.box(f, L, { ...bar, y: bar.y + bar.h * (1 - lv), h: bar.h * lv });
-    if (lv > 0) { roundRect(ctx, fx, fy, fw, fh, 18 * s); ctx.fill(); }
   },
   // a JPEG / PNG / SVG file -> a PNG no bigger than the tablet's sticker space, colour and transparency kept
   pickSticker(side) {
@@ -802,7 +795,7 @@ const Hybrid = {
     ctx.textAlign = "center"; ctx.textBaseline = "middle";
     for (const b of L.boxes) {
       if (b.k === "sticker") { if (!lit) this.drawSticker(ctx, f, L, b); continue; }
-      if (b.k === "light") { if (!lit && S.light != null) this.drawLight(ctx, f, L, b); continue; }
+      if (b.k === "light") continue;   // the tablet shows its light gauge only while a finger swipes there
       if (lit && !(b.k !== "pad" && lit.includes(b.n))) continue;
       if (b.k === "pbtn" && !lit) continue;   // drawn with the pad: one outline, as on the tablet
       // the pad's outline takes in its two buttons; a held button is a black block inside its half

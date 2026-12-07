@@ -648,11 +648,20 @@ Window {
         var r = kbLightRect()
         return lightBar && r !== null && p.x >= r.x && p.x < r.x + r.w && p.y >= r.y && p.y < r.y + r.h
     }
-    function kbLightAt(p) {   // bottom = off, top = full, in tens
+    // Hidden until a finger swipes up or down there (Ted, 2026-12-07): then a sectioned arc gauge
+    // hugging the right edge shows the level, and goes again a moment after the finger lifts.
+    // The swipe moves the level from where it was: a full swipe over the gauge's height = 0 to 100%.
+    property bool lightShown: false
+    Timer { id: lightHide; interval: 1200; onTriggered: win.lightShown = false }
+    function kbLightSwipe(g, p) {
         var r = kbLightRect()
         if (!r) return
-        var f = (r.y + r.h - 10 - p.y) / Math.max(1, r.h - 20)
-        var pct = Math.max(0, Math.min(10, Math.round(f * 10))) * 10
+        if (!g.moved) {
+            if (Math.abs(p.y - g.y0) < 24) return   // a tap or a rest: nothing
+            g.moved = true; g.y0 = p.y; g.lv0 = Math.max(0, lightPct)
+        }
+        lightHide.stop(); lightShown = true
+        var pct = Math.max(0, Math.min(10, Math.round((g.lv0 + (g.y0 - p.y) / r.h * 100) / 10))) * 10
         if (pct === lightPct) return
         lightPct = pct
         console.warn("LIGHT:" + pct)   // main.cpp sets the light itself and tells the PC
@@ -834,7 +843,7 @@ Window {
             if (inPad(p)) { padPalms++; sendPad() }
             return
         }
-        if (!pen && kbLightHit(p)) { t[id] = {light: true}; kbTouch = t; kbLightAt(p); return }
+        if (!pen && kbLightHit(p)) { t[id] = {light: true, y0: p.y, moved: false}; kbTouch = t; return }
         var b = kbBarAt(p)
         if (b !== "") {
             t[id] = {bar: b}; kbTouch = t
@@ -866,7 +875,7 @@ Window {
     }
     function kbMove(id, p) {
         var g = kbTouch[id]
-        if (g && g.light) { kbLightAt(p); return }
+        if (g && g.light) { kbLightSwipe(g, p); return }
         if (g && g.pad) { var pp = padPts; pp[id] = p; padPts = pp; sendPad() }
         // swipe typing: a finger that leaves a letter key by half a key width is spelling a word
         if (g && g.k !== undefined && g.k >= 0 && g.k < kb.keys.length) {
@@ -886,7 +895,7 @@ Window {
         delete t[id]; kbTouch = t
         if (!g) return
         if (g.pbtn !== undefined) { padBtnAdd(g.pbtn, -1); return }
-        if (g.light) return
+        if (g.light) { if (g.moved) lightHide.restart(); return }
         if (g.palm) { if (padPalms > 0 && inPad(p)) { padPalms--; sendPad() } return }
         if (g.bar !== undefined) {
             if (kbRepeatBar === g.bar) { kbRepeatTimer.stop(); kbRepeatBar = "" }
@@ -2134,20 +2143,32 @@ Window {
                 onPaint: win.drawBarIcon(getContext("2d"), n, width / 2, height / 2, hi)
             }
         }
-        // ------------------------------------------------ hybrid's front light: a bar on the right edge (fingers only)
-        Item {
+        // ------------------------------------------------ hybrid's front light: an arc gauge on the right edge, shown while swiping
+        Canvas {
+            id: lightGauge
             property var r: win.kbLightRect()
-            visible: win.imodeOn && win.lightBar && r !== null
+            property int lv: win.lightPct
+            visible: win.imodeOn && win.lightBar && win.lightShown && r !== null
             x: r ? r.x : 0; y: r ? r.y : 0; width: r ? r.w : 0; height: r ? r.h : 0
-            Rectangle {   // the outline
-                x: (parent.width - 36) / 2; y: 10; width: 36; height: parent.height - 20; radius: 18
-                color: "white"; border.color: "black"; border.width: 3; antialiasing: false
-            }
-            Rectangle {   // the level, from the bottom
-                property real lv: Math.max(0, Math.min(100, win.lightPct)) / 100
-                visible: lv > 0
-                x: (parent.width - 36) / 2; width: 36; radius: 18; color: "black"; antialiasing: false
-                height: (parent.height - 20) * lv; y: 10 + (parent.height - 20) * (1 - lv)
+            onLvChanged: requestPaint()
+            onVisibleChanged: requestPaint()
+            onPaint: {
+                var c = getContext("2d")
+                c.clearRect(0, 0, width, height)
+                // an arc of a circle whose centre lies beyond the right edge: it bulges in from the edge
+                var bulge = 46, chord = height - 16, R = (chord * chord / 4 + bulge * bulge) / (2 * bulge)
+                var cx = width - 8 - bulge + R, cy = height / 2, th = Math.asin(chord / 2 / R)
+                var n = 10, step = 2 * th / n, gap = 0.012, on = Math.round(Math.max(0, lv) / 10)
+                c.lineCap = "butt"
+                for (var i = 0; i < n; i++) {   // i = 0 at the bottom
+                    var a0 = Math.PI - th + i * step + gap, a1 = Math.PI - th + (i + 1) * step - gap
+                    c.beginPath(); c.arc(cx, cy, R, a0, a1, false)
+                    c.lineWidth = 18; c.strokeStyle = "black"; c.stroke()
+                    if (i >= on) {   // an empty section: outline only
+                        c.beginPath(); c.arc(cx, cy, R, a0 + 0.004, a1 - 0.004, false)
+                        c.lineWidth = 12; c.strokeStyle = "white"; c.stroke()
+                    }
+                }
             }
         }
 
