@@ -745,15 +745,15 @@ const Hybrid = {
       im.src = got.url;
     });
   },
-  stickerFx(side) {  // cfg sticker_fx: side -> {contrast, saturation} in %, 100 = as picked
+  stickerFx(side) {  // cfg sticker_fx: side -> {brightness, contrast, saturation} in %, 100 = as picked
     const fx = (S.cfg.sticker_fx || {})[side] || {};
-    return { contrast: fx.contrast ?? 100, saturation: fx.saturation ?? 100 };
+    return { brightness: fx.brightness ?? 100, contrast: fx.contrast ?? 100, saturation: fx.saturation ?? 100 };
   },
-  // contrast and saturation on the pixels themselves (no canvas filter: WebKitGTK on Linux may lack it);
+  // brightness, contrast and saturation on the pixels themselves (no canvas filter: WebKitGTK on Linux may lack it);
   // alpha is left alone, so transparency stays
   adjust(cv, fx) {
-    const c = fx.contrast / 100, sat = fx.saturation / 100;
-    if (c === 1 && sat === 1) return cv.toDataURL("image/png");
+    const br = fx.brightness / 100, c = fx.contrast / 100, sat = fx.saturation / 100;
+    if (br === 1 && c === 1 && sat === 1) return cv.toDataURL("image/png");
     const out = document.createElement("canvas");
     out.width = cv.width; out.height = cv.height;
     const g = out.getContext("2d");
@@ -761,9 +761,9 @@ const Hybrid = {
     const img = g.getImageData(0, 0, out.width, out.height), d = img.data;
     for (let i = 0; i < d.length; i += 4) {
       const r = d[i], gg = d[i + 1], b = d[i + 2], l = 0.299 * r + 0.587 * gg + 0.114 * b;
-      d[i] = (l + (r - l) * sat - 128) * c + 128;      // Uint8ClampedArray rounds and clamps
-      d[i + 1] = (l + (gg - l) * sat - 128) * c + 128;
-      d[i + 2] = (l + (b - l) * sat - 128) * c + 128;
+      d[i] = ((l + (r - l) * sat - 128) * c + 128) * br;      // Uint8ClampedArray rounds and clamps
+      d[i + 1] = ((l + (gg - l) * sat - 128) * c + 128) * br;
+      d[i + 2] = ((l + (b - l) * sat - 128) * c + 128) * br;
     }
     g.putImageData(img, 0, 0);
     return out.toDataURL("image/png");
@@ -1824,7 +1824,7 @@ const Panel = {
       b.disabled = !(S.cfg.stickers || {})[b.dataset.unsticker];
       b.onclick = () => api().clear_sticker(b.dataset.unsticker).then(refresh);
     }
-    for (const r of $$("[data-fx]")) {  // contrast / saturation for each side's sticker
+    for (const r of $$("[data-fx]")) {  // brightness / contrast / saturation for each side's sticker
       const [side, k] = r.dataset.fx.split(":"), has = !!(S.cfg.stickers || {})[side], v = r.nextElementSibling;
       r.closest(".range-row").classList.toggle("is-off", !has);
       if (document.activeElement !== r) r.value = Hybrid.stickerFx(side)[k];
