@@ -3254,6 +3254,11 @@ class Engine:
             if sc.writing():
                 sc.lift()
             return False
+        if s.in_range and s.rubber:  # the eraser end is always the PC's eraser, over the pad too
+            if sc.writing():
+                sc.lift()
+            self._hw_pass = False
+            return False
         down = s.in_range and (s.touch or s.pressure > 0) and not s.rubber
         f = self.hw_frame(s) if s.in_range else None
         pmax = float(self.mapper.absinfo["PRESSURE"]["max"] or 4096)

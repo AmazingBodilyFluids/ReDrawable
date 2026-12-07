@@ -259,7 +259,17 @@ class Routing(unittest.TestCase):
 
     def test_eraser_end_does_not_write(self):
         e = self.engine(hw_write=True)
-        e.hw_route(pen(0.5, 0.85, rubber=True))
+        self.assertFalse(e.hw_route(pen(0.5, 0.85, rubber=True)))           # the PC erases, even with Write on
+        self.assertFalse(e.hw_route(pen(0.5, 0.85, down=False, rubber=True)))  # eraser hover reaches the PC too
+        self.assertFalse(e.scribe.writing())
+
+    def test_an_eraser_stroke_crosses_the_pad_unbroken(self):
+        e = self.engine()
+        W, H = e.hw_size()
+        x, y, w, h = handwriting.pad_rect(W, H)
+        mid = ((x + w / 2) / W, (y + h / 2) / H)
+        for u, v in [(0.05, 0.1), mid, (0.05, 0.1)]:
+            self.assertFalse(e.hw_route(pen(u, v, rubber=True)))
         self.assertFalse(e.scribe.writing())
 
     def test_write_toggle_without_an_engine_says_why(self):
