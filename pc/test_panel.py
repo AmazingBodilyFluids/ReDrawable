@@ -1807,7 +1807,7 @@ class RateBursts(unittest.TestCase):
 
 class StickerLook(unittest.TestCase):
     # Ted, 2026-12-07: "add contrast and saturation sliders to stickers options, individual sliders for either side",
-    # then "add brightness as well"
+    # then "add brightness as well", then "add scale slider please as well"
     def setUp(self):
         import base64, tempfile
         self.dir = tempfile.mkdtemp()
@@ -1822,7 +1822,7 @@ class StickerLook(unittest.TestCase):
         e = self.e
         self.assertTrue(e.set_sticker("left", self.png(b"shown"), self.png(b"picked"), {"contrast": 100, "saturation": 100}))
         self.assertTrue(e.set_sticker("left", self.png(b"grey"), None, {"contrast": 250, "saturation": "x"}))
-        self.assertEqual(e.cfg["sticker_fx"]["left"], {"brightness": 100, "contrast": 200, "saturation": 100})   # clamped / defaulted
+        self.assertEqual(e.cfg["sticker_fx"]["left"], {"brightness": 100, "contrast": 200, "saturation": 100, "scale": 100})   # clamped / defaulted
         self.assertEqual(e.sticker_source("left"), self.png(b"picked"))     # sliders start again from the picked one
         self.assertEqual(e.sticker_images()["left"], self.png(b"grey"))
         self.assertTrue(e.set_sticker("right", self.png(b"r"), self.png(b"r"), {"contrast": 50, "saturation": 0}))
