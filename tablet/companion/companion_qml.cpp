@@ -275,7 +275,7 @@ Window {
         if (!penModeItem) return
         // fingers moving the image: the fast animation mode, one clean pass when they lift
         var m = (penDown && (!imodeOn || kbInk || hwStroke)) || hwHover ? modePen : adj ? (modeAnim >= 0 ? modeAnim : modeUI) : epRefreshing ? modeContent
-              : imodeOn ? (stickerColour && modeContent >= 0 ? modeContent : modeMono >= 0 ? modeMono : modeUI) : modePen
+              : imodeOn ? (modeMono >= 0 ? modeMono : modeUI) : modePen
         if (m >= 0 && penModeItem.mode !== m) penModeItem.mode = m
     }
     function refreshScreen() { epDebounce.restart() }
@@ -561,11 +561,6 @@ Window {
     readonly property var kbBar: ["volumeup", "volumedown", "volumemute", "playpause"]
     property bool kbHi: false              // pressed keys turn black while held
     property var stickers: ({})            // side -> the sticker's file on the tablet (PNG, colour + transparency)
-    // Hybrid with a sticker on show runs in Content mode instead of Mono (Ted 2026-12-07: colours
-    // still washed out with Content-mode areas per sticker inside the Mono screen; a nested
-    // EPScreenModeItem evidently does not override the screen's own mode).
-    readonly property bool stickerColour: imodeOn && ((!!stickers.left && kb.sl !== null) || (!!stickers.right && kb.sr !== null))
-    onStickerColourChanged: epMode()
     // side -> size against its space (1 = fits it). Above 1 it grows about the space's centre over the
     // keys and pad (Ted): drawn on top, but touches still go to the keys and pad under it
     property var stickerScale: ({})
