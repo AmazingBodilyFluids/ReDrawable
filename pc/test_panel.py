@@ -355,6 +355,17 @@ class PaperAndTrace(Profiles):
         e.tablet_action("paper wallpaper")  # not a paper: ignored
         self.assertEqual(e.cfg["paper"], "squared")
 
+    def test_battery_from_the_tablet(self):
+        e = self.engine()
+        e.tablet_action("battery 14 discharging")
+        self.assertEqual(e.battery, {"pct": 14, "status": "discharging"})
+        e.tablet_action("battery 140 not-charging")
+        self.assertEqual(e.battery, {"pct": 100, "status": "not-charging"})
+        e.tablet_action("battery 50 <b>")   # odd status text is not passed on to the page
+        self.assertEqual(e.battery["status"], "unknown")
+        e.tablet_action("battery x")
+        self.assertEqual(e.battery["pct"], 50)
+
     def test_light_bar_and_light_button(self):
         e = self.engine()
         e.tablet_action("lightset 60")  # the bar under the panel: the tablet set it already

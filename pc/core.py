@@ -1110,6 +1110,7 @@ class Engine:
         self.set_model(devices.MODELS.get(self.cfg.get("model"), devices.DEFAULT))
         self.worker = None
         self.light_now = None   # front light in percent while the tablet screen runs, once known
+        self.battery = None     # {"pct", "status"} from the tablet screen, once it has said
         self.light_back = 85    # where a Light panel button goes back to from full
         self.companion = Companion(self)
         self.output_on = False
@@ -1192,6 +1193,7 @@ class Engine:
             "cfg": self.cfg, "touch_mode": self.touch_mode(), "status": {"kind": self.status[0], "text": self.status[1]},
             "link": self.link, "ssh": self.ssh_port, "connected": self.connected, "via": self.via,
             "output": self.output_on, "screen": self.companion.running, "light": self.light_now,
+            "battery": self.battery if self.connected else None,
             "device": self.pen and {"name": self.pen["name"], "kernel": self.info.get("release", ""),
                                     "tilt": "TILT_X" in self.pen["abs"]},
             "model": {"key": self.model.key, "name": self.model.name, "verified": self.model.verified,
@@ -2268,6 +2270,11 @@ class Engine:
                 full = now is not None and now >= 100
                 self.set_light(self.light_back if full else 100)
                 self.companion.send(f"toast Front light {self.light_now}%")
+        elif name == "battery" and arg.isdigit():  # the tablet's battery, "battery PCT STATUS" (Ted, 2026-12-08)
+            st = parts[2] if len(parts) > 2 and parts[2].replace("-", "").isalpha() else "unknown"
+            self.battery = {"pct": max(0, min(100, int(arg))), "status": st[:20]}
+            self.changed()
+            return
         elif name == "lightset" and arg.isdigit():  # the light bar under the panel
             self.set_light(int(arg), from_tablet=True)
         elif name == "profile" and arg in ("next", "prev"):

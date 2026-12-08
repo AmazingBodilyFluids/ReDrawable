@@ -196,6 +196,16 @@ function statusBar(s) {
        S.device && S.device.kernel ? "kernel " + S.device.kernel : ""].filter(Boolean).join("\n")
     : S.ssh ? S.cfg.host : "";
   $("#sbName").dataset.tip = $("#sbMeta").dataset.tip = detail;
+  // the tablet's battery (Ted, 2026-12-08), as the tablet screen reports it
+  const bat = S.battery, bEl = $("#sbBat");
+  bEl.hidden = !bat;
+  if (bat) {
+    const chg = bat.status === "charging", full = bat.status === "full";
+    $("#sbBatV").textContent = bat.pct + "%" + (chg ? " ⚡" : "");
+    bEl.querySelector(".bat > i").style.width = bat.pct + "%";
+    bEl.classList.toggle("low", bat.pct <= 15 && !chg && !full);
+    bEl.dataset.tip = "Tablet battery " + bat.pct + "%" + (chg ? ", charging" : full ? ", full" : "");
+  }
   $("#sbCal").hidden = !uncal;
   $("#sbMsg").textContent = S.connected ? (S.output ? "" : "Pen paused") : s.title;
   $("#sbMsg").dataset.tip = S.connected ? "" : s.text || "";

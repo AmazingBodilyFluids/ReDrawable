@@ -49,6 +49,10 @@
 #include <QElapsedTimer>
 #include <QSocketNotifier>
 #include <QTimer>
+#include <QDir>
+#include <QDateTime>
+#include <QRegularExpression>
+#include <QFile>
 #include <QVariant>
 
 #include <cerrno>
@@ -135,6 +139,48 @@ static int cable_state() {
         if (v == 0) seen = 0;
     }
     return seen;
+}
+
+// The tablet's battery (Ted, 2026-12-08): the first power supply of type "Battery" under
+// /sys/class/power_supply (its name differs between models). The PC is told "ACT:battery PCT STATUS"
+// when either changes, and every 5 minutes so a PC that joined later knows it too. The screen says
+// "Tablet battery low" when the level falls to 15% and again at 5% while not charging.
+struct Battery { QString dir; int pct = -1; QString status; qint64 sentAt = 0; int warned = 100; };
+static QString sysfs_text(const QString &path) {
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly)) return QString();
+    return QString::fromUtf8(f.readAll()).trimmed();
+}
+static void battery_check(Battery *b, QObject *root) {
+    if (b->dir.isEmpty()) {
+        QDir d("/sys/class/power_supply");
+        for (const QString &n : d.entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name))
+            if (sysfs_text(d.filePath(n) + "/type") == "Battery" && !sysfs_text(d.filePath(n) + "/capacity").isEmpty()) {
+                b->dir = d.filePath(n);
+                fprintf(stderr, "companion: battery: %s\n", b->dir.toUtf8().constData());
+                break;
+            }
+        if (b->dir.isEmpty()) return;
+    }
+    bool ok = false;
+    int pct = sysfs_text(b->dir + "/capacity").toInt(&ok);
+    if (!ok || pct < 0 || pct > 100) return;
+    QString st = sysfs_text(b->dir + "/status").toLower().replace(' ', '-');
+    if (st.isEmpty() || st.contains(QRegularExpression("[^a-z-]"))) st = "unknown";
+    qint64 now = QDateTime::currentMSecsSinceEpoch();
+    if (pct != b->pct || st != b->status || now - b->sentAt > 300000) {
+        fprintf(stdout, "ACT:battery %d %s\n", pct, st.toUtf8().constData());
+        fflush(stdout);
+        b->sentAt = now;
+    }
+    b->pct = pct; b->status = st;
+    bool charging = st == "charging" || st == "full";
+    if (charging || pct > 20) { b->warned = 100; return; }
+    int level = pct <= 5 ? 5 : pct <= 15 ? 15 : 100;
+    if (level < b->warned) {
+        b->warned = level;
+        QMetaObject::invokeMethod(root, "command", Q_ARG(QVariant, QString("say Tablet battery low (%1%)").arg(pct)));
+    }
 }
 
 // The session moving between Wi-Fi and the cable (Ted, 2026-12-06: no restart of the notebook app
@@ -644,6 +690,11 @@ int main(int argc, char **argv) {
     auto *restTimer = new QTimer(&app);
     QObject::connect(restTimer, &QTimer::timeout, &app, [rest, root] { rest_check(rest, root); });
     restTimer->start(5000);
+    auto *battery = new Battery;
+    auto *batteryTimer = new QTimer(&app);
+    QObject::connect(batteryTimer, &QTimer::timeout, &app, [battery, root] { battery_check(battery, root); });
+    batteryTimer->start(30000);
+    QTimer::singleShot(3000, &app, [battery, root] { battery_check(battery, root); });   // once the PC listens
     QObject::connect(in, &QSocketNotifier::activated, &app, [buf, root, in, heard, rest, link, cmd_fd] {
         char tmp[4096];
         ssize_t r;
