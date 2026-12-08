@@ -33,6 +33,7 @@ On first start, go to *Settings → Pen device → Allow*. It asks for your pass
 - **Bottom row**, left to right: write (with handwriting on), pen strokes, swipe typing, key highlight, mode.
 - **Hybrid follows the tablet's orientation.** The rotate button is gone.
 - **Front light in Hybrid:** swipe a finger up or down along the right edge under the keyboard. A slim arc gauge shows the level while you swipe and goes a moment after you lift. Fingers only: the pen and the palm don't change it.
+- **Tablet battery:** the desktop app's footer shows the tablet's battery level, with a coloured icon (green, amber below 40%, red at 15% and below). The tablet says *Tablet battery low* at 15% and again at 5% while it isn't charging.
 - **The mode button shows where a tap takes you:** a keyboard in Tablet mode, a pen in Hybrid.
 - **Right-side panels sit above the mode button** in Tablet mode, so an open panel is never covered by it.
 - **Linux AppImage:** no longer bundles its own OpenGL dispatch libraries, which made it crash at start on Arch / Omarchy ("No provider of glViewport found"). The system's OpenGL is used instead.
