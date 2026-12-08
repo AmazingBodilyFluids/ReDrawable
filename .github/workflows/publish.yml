@@ -15,7 +15,7 @@ on:
     paths: [".github/workflows/publish.yml"]
 
 env:
-  PUBLISH: "0.15.0"  # approved by Ted 2026-12-06 15:17Z
+  PUBLISH: "0.16.0"  # Ted 2026-12-08 14:33Z: "make the release"
 
 permissions:
   contents: write
