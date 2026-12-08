@@ -203,7 +203,10 @@ function statusBar(s) {
     const chg = bat.status === "charging", full = bat.status === "full";
     $("#sbBatV").textContent = bat.pct + "%" + (chg ? " ⚡" : "");
     bEl.querySelector(".bat > i").style.width = bat.pct + "%";
-    bEl.classList.toggle("low", bat.pct <= 15 && !chg && !full);
+    // coloured by charge (Ted, 2026-12-08): green above 40%, amber down to 16%, red at 15% and below
+    bEl.classList.toggle("ok", bat.pct > 40);
+    bEl.classList.toggle("mid", bat.pct > 15 && bat.pct <= 40);
+    bEl.classList.toggle("low", bat.pct <= 15);
     bEl.dataset.tip = "Tablet battery " + bat.pct + "%" + (chg ? ", charging" : full ? ", full" : "");
   }
   $("#sbCal").hidden = !uncal;
